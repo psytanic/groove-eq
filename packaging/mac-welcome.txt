@@ -1,0 +1,10 @@
+GROOVE EQ @VERSION@
+Free to use. Free to share.
+
+This installs Groove EQ for everyone who uses this Mac:
+
+    the Audio Unit, for Logic Pro, GarageBand, Audacity and others
+    the VST3, for Cubase, Ableton Live, REAPER and others
+
+It needs macOS 11 or later, on an Apple silicon or Intel Mac.
+Quit your audio app before you go on.

@@ -35,7 +35,7 @@ for (const style of STYLES.slice(1)) {
 for (const [up, down] of [[12, 12], [6, 4], [15, 18], [0, 10], [-3, 5], [25, 0]]) for (const freq of [30, 100]) styled.push({ style: 'VACUUM', out: 0, mix: 1, bands: [{ ...B('lowshelf', freq, up), atten: down }] });
 const line = s => [[s.out, STYLES.indexOf(s.style || 'CLEAN'), 100 * (s.mix ?? 1)].join(' '), ...s.bands.map(b => [EQ_TYPES.indexOf(b.type), b.freq, b.gain, b.q, b.slope, b.atten || 0].join(' '))].join('|');
 
-const comp = homedir() + '/Library/Audio/Plug-Ins/Components/Groove EQ.component';
+const comp = [homedir(), ''].map(d => d + '/Library/Audio/Plug-Ins/Components/Groove EQ.component').find(existsSync) || '';   // this user's, or the installer's
 const au = existsSync(comp) ? new Promise(done => { let o = ''; const p = spawn('auval', ['-v', 'aufx', 'Greq', 'Funk']); p.stdout.on('data', d => { o += d; }); p.on('close', c => done({ c, o })); }) : null;
 
 const input = [...sets, ...styled].map(line).join('\n') + '\n';
@@ -67,7 +67,7 @@ for (const p of parts) { const { c, o } = await p; if (c !== 0) bad++; console.l
 // No other maker's name, in the plugin's own source or in what was built from it, but for the four in the MODEL keys' tooltips
 const hardware = ['Pultec', 'Neve 1073', 'API 550', 'SSL 4000'], tips = hardware.map(h => `"${h}"`).join(', ');
 const names = /pultec|\bneve\b|\b1073\b|\b550[ab]?\b|\bapi 5|\bssl\b|solid state logic|eqp-?1/i;
-const texts = readdirSync(root + 'Source').map(f => ['Source/' + f, readFileSync(root + 'Source/' + f, 'latin1').replace(f === 'Editor.cpp' ? tips : '', '')]).concat(['README.md', 'tools/READ-ME-FIRST.txt'].map(f => [f, readFileSync(root + f, 'latin1')]));
+const texts = readdirSync(root + 'Source').map(f => ['Source/' + f, readFileSync(root + 'Source/' + f, 'latin1').replace(f === 'Editor.cpp' ? tips : '', '')]).concat(['README.md', ...readdirSync(root + 'packaging').map(f => 'packaging/' + f)].map(f => [f, readFileSync(root + f, 'latin1')]));
 const built = comp + '/Contents/MacOS/Groove EQ';
 if (existsSync(built)) texts.push(['the installed AU', spawnSync('strings', ['-n', '4', built], { encoding: 'latin1', maxBuffer: 1 << 28 }).stdout.split('\n').filter(l => !hardware.includes(l) && /pultec|\bneve\b|solid state logic|eqp-?1/i.test(l)).join('\n')]);
 const found = texts.filter(([, t]) => names.test(t));
@@ -75,6 +75,6 @@ for (const [f, t] of found) { bad++; console.log('FAIL names:', f, 'has', t.matc
 if (!found.length) console.log(`names: none of another maker's outside the MODEL tooltips, in ${texts.length} files`);
 
 if (au) { const { c, o } = await au; if (c) { bad++; console.log(o); } console.log('auval:', c ? 'FAILED' : 'passed'); }
-else console.log('auval: skipped (the AU is not installed: ./build.sh)');
+else console.log('auval: skipped (no AU is installed: ./build.sh, on a Mac)');
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED');
 process.exit(bad ? 1 : 0);

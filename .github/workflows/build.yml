@@ -1,0 +1,88 @@
+# Builds Groove EQ for all three systems. On each: runs the checks, makes the package, installs it the way a person would,
+# and has pluginval (a plugin host made for testing) load what was installed. A tag v1.2.3 also puts them up as a release.
+name: build
+on:
+  push: { branches: [main], tags: ['v*'] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { PLUGINVAL: "https://github.com/Tracktion/pluginval/releases/download/v1.0.4" }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-15, windows-2022, ubuntu-22.04] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb
+      - name: Build
+        run: |
+          git clone -q --depth 1 --branch 9.0.7 https://github.com/juce-framework/JUCE.git JUCE
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel 4
+          cmake --build build --config Release --parallel 4 --target eqtool
+      - name: Package and install (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          P=$(tools/package.sh)
+          xattr -w com.apple.quarantine "0083;00000000;Safari;" "$P"   # as if downloaded
+          sudo installer -pkg "$P" -target /
+          for b in "/Library/Audio/Plug-Ins/Components/Groove EQ.component" "/Library/Audio/Plug-Ins/VST3/Groove EQ.vst3"; do
+            codesign --verify --strict "$b"; lipo -archs "$b/Contents/MacOS/Groove EQ"
+            if xattr -r "$b" | grep quarantine; then echo "the download mark got through"; exit 1; fi
+          done
+          killall -9 AudioComponentRegistrar || true
+      - name: Package and install (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path CMakeLists.txt -Pattern '^project\(GrooveEQ VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$v" packaging\windows.iss
+          if ($LASTEXITCODE) { exit 1 }
+          $p = Start-Process -Wait -PassThru "dist\Groove-EQ-$v-Windows-beta.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          if ($p.ExitCode) { exit 1 }
+          if (!(Test-Path "$env:CommonProgramFiles\VST3\Groove EQ.vst3\Contents\x86_64-win\Groove EQ.vst3")) { exit 1 }
+      - name: Package and install (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          P=$(tools/package.sh); unzip -q "$P" -d unpacked; mkdir -p ~/.vst3; cp -r unpacked/*/"Groove EQ.vst3" ~/.vst3/
+          ldd ~/.vst3/"Groove EQ.vst3"/Contents/x86_64-linux/"Groove EQ.so" | tee libs.txt; ! grep "not found" libs.txt
+      - name: The checks
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node tools/check.mjs
+      - name: Load what was installed, in a host
+        run: |
+          curl -sSLfo pluginval.zip "$PLUGINVAL/pluginval_${{ runner.os }}.zip"; mkdir pv; unzip -q pluginval.zip -d pv
+          val() { "$@" --strictness-level 8 --timeout-ms 300000 --validate-in-process --validate "$V"; }
+          case "$RUNNER_OS" in
+            macOS) for V in "/Library/Audio/Plug-Ins/VST3/Groove EQ.vst3" "/Library/Audio/Plug-Ins/Components/Groove EQ.component"; do val pv/pluginval.app/Contents/MacOS/pluginval; done
+                   if arch -x86_64 /usr/bin/true; then V="/Library/Audio/Plug-Ins/VST3/Groove EQ.vst3"; val arch -x86_64 pv/pluginval.app/Contents/MacOS/pluginval; echo "INTEL BUILD: loaded"; else echo "INTEL BUILD: not tried (no Rosetta here)"; fi ;;
+            Windows) V="C:\\Program Files\\Common Files\\VST3\\Groove EQ.vst3"; val pv/pluginval.exe ;;
+            Linux) V="$HOME/.vst3/Groove EQ.vst3"; val xvfb-run -a pv/pluginval ;;
+          esac
+      - name: A picture of the window
+        if: always()
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} build/eqtool_artefacts/Release/eqtool png "$PWD/dist/window-${{ runner.os }}.png" 2 -1 "" 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: '${{ runner.os }}', path: dist/* }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: got }
+      - name: Put them up
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          T="$GITHUB_REF_NAME"; V="${T#v}"; mkdir up; cp got/*/Groove-EQ-* up/
+          git archive --prefix="groove-eq-$V/" -o "up/groove-eq-$V-source.zip" HEAD
+          (cd up && sha256sum * > SHA256SUMS.txt)
+          gh release create "$T" up/* --title "Groove EQ $V" --notes-file packaging/release-notes.md

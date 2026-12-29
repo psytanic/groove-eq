@@ -1,0 +1,12 @@
+Groove EQ is installed.
+
+Open your audio app and look for Groove EQ, by Funky New Media. If it is not listed, rescan plug-ins in the app's settings, or restart your Mac.
+
+In the plugin, press ? for the controls and how to loop a region. In Audacity's Effect menu, press Preview first: Audacity sends the plugin no sound until you do.
+
+To remove it, delete these two:
+
+    /Library/Audio/Plug-Ins/Components/Groove EQ.component
+    /Library/Audio/Plug-Ins/VST3/Groove EQ.vst3
+
+Source code, help and updates: https://funkynewmedia.com/groove

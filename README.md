@@ -1,6 +1,6 @@
 # Groove EQ
 
-A free parametric EQ for macOS, as an Audio Unit and a VST3. By [Funky New Media](https://funkynewmedia.com).
+A free parametric EQ for macOS, Windows and Linux. By [Funky New Media](https://funkynewmedia.com/groove).
 
 - A MODEL key: CLEAN, the digital EQ, or an analog style with its own curves and its own saturation (below)
 - Eight bands: bell, low and high shelf, low and high cut (12 to 48 dB per octave), notch and band-pass
@@ -27,24 +27,34 @@ CLEAN is exact and has no delay. The others are models of classic analog designs
 
 ## Install
 
-Needs macOS 11 or later, on an Apple silicon or Intel Mac. Download the package from the releases page and follow
-`READ ME FIRST.txt`. The plugin is not notarized by Apple, so macOS needs one extra step, explained there.
+Get the installer from [funkynewmedia.com/groove](https://funkynewmedia.com/groove) or the
+[releases page](https://github.com/psytanic/groove-eq/releases/latest).
+
+| System | Formats | |
+|---|---|---|
+| macOS 11 or later, Apple silicon or Intel | Audio Unit, VST3 | |
+| Windows 10 or 11, 64-bit | VST3 | beta |
+| Linux, x86_64, Ubuntu 22.04 or newer or similar | VST3 | beta |
+
+It is not registered with Apple or Microsoft, so your computer warns you the first time. On a Mac: open the installer
+once, then System Settings > Privacy & Security > Open Anyway. On Windows: More info > Run anyway.
 
 ## Build it yourself
 
-You need Apple's command line tools (`xcode-select --install`), CMake 3.22 or later, and git.
+On a Mac, you need Apple's command line tools (`xcode-select --install`), CMake 3.22 or later, and git.
 
     ./build.sh
 
 This fetches [JUCE 9.0.7](https://github.com/juce-framework/JUCE/tree/9.0.7) into `JUCE/`, builds both formats and
-installs them for your user. A plugin you build yourself needs no extra step.
+installs them for your user. A plugin you build yourself needs no extra step. For Windows and Linux, follow the steps in
+`.github/workflows/build.yml`, which builds, checks and packages all three.
 
 To run the checks (they need Node 18 or later):
 
     cmake --build build --target eqtool -j 8
     node tools/check.mjs
 
-`tools/package.sh` makes the download package in `dist/`.
+`tools/package.sh` makes the Mac or Linux download in `dist/`; `packaging/windows.iss` makes the Windows one.
 
 ## Where things are
 
@@ -69,4 +79,4 @@ What you make with it is yours. The licence covers the plugin, not your audio.
 
 Built with [JUCE](https://juce.com), used here under the AGPLv3. The typeface is Chakra Petch, under the SIL Open Font
 License (`Fonts/OFL.txt`). VST is a trademark of Steinberg Media Technologies GmbH. Audio Units is a trademark of Apple
-Inc. Other product names belong to their owners.
+Inc. Other product names belong to their owners, who have no connection with Groove EQ and do not endorse it.

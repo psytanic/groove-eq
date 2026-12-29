@@ -1,0 +1,39 @@
+GROOVE EQ @VERSION@ FOR LINUX (BETA)
+Free to use. Free to share.
+(C) 2026 Funky New Media   https://funkynewmedia.com/groove
+
+For 64-bit Intel and AMD PCs (x86_64), on Ubuntu 22.04, Debian 12,
+Fedora 36 or anything newer. This version has passed automatic tests,
+but few people have used it yet. Please say how it goes.
+
+
+INSTALL
+
+1. Quit your audio app.
+2. Copy the whole "Groove EQ.vst3" folder into the .vst3 folder in your
+   home folder. Make that folder if it is missing. In a terminal, here:
+
+       mkdir -p ~/.vst3 && cp -r "Groove EQ.vst3" ~/.vst3/
+
+3. Open your audio app and look for Groove EQ, by Funky New Media. If it
+   is not listed, rescan plug-ins in the app's settings.
+
+In the plugin, press ? for the controls and how to loop a region.
+
+
+REMOVE
+
+Delete ~/.vst3/Groove EQ.vst3
+
+
+LICENCE
+
+Groove EQ is open source, under the GNU Affero General Public License,
+version 3. See LICENSE.txt. What you make with it is yours. It comes
+with no warranty of any kind.
+
+The complete source code is linked beside the download, at
+https://funkynewmedia.com/groove. It builds with JUCE 9.0.7, also open
+source: https://github.com/juce-framework/JUCE/tree/9.0.7
+
+If you pass Groove EQ on, please pass on this whole package.

@@ -1,23 +1,42 @@
 #!/bin/bash
 # Groove EQ. Copyright (C) 2026 Funky New Media
 # SPDX-License-Identifier: AGPL-3.0-only
-# Makes the download: dist/Groove-EQ-<version>-macOS.zip, with both plugins, the licence and the source they were built from.
+# Free software, with no warranty: see LICENSE.
+# Makes this system's download in dist/, from what is already built in build/: on a Mac the installer (.pkg), on Linux a zip.
+# Windows has its own: packaging/windows.iss. GitHub makes all three: .github/workflows/build.yml
 set -e
 cd "$(dirname "$0")/.."
-V=$(sed -n 's/^project(GrooveEQ VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null
-cmake --build build --target GrooveEQ_VST3 GrooveEQ_AU -j 8 > /dev/null
-P="dist/Groove EQ $V"; SRC="dist/groove-eq-$V"; OUT="build/GrooveEQ_artefacts/Release"
-rm -rf "$P" "$SRC" "dist/Groove-EQ-$V-macOS.zip"
-mkdir -p "$P/Source" "$P/Licences" "$SRC"
-ditto "$OUT/AU/Groove EQ.component" "$P/Groove EQ.component"
-ditto "$OUT/VST3/Groove EQ.vst3" "$P/Groove EQ.vst3"
-for b in "$P/Groove EQ.component" "$P/Groove EQ.vst3"; do codesign --force --sign - "$b"; codesign --verify --strict "$b"; done
-sed "s/@VERSION@/$V/" tools/READ-ME-FIRST.txt > "$P/READ ME FIRST.txt"
-cp LICENSE "$P/LICENSE.txt"; cp Fonts/OFL.txt "$P/Licences/Chakra Petch (OFL).txt"
-cp -R .gitignore CMakeLists.txt LICENSE README.md build.sh Source Fonts tools "$SRC/"
-find "$SRC" "$P" -name .DS_Store -delete
-(cd dist && COPYFILE_DISABLE=1 zip -qrX "Groove EQ $V/Source/groove-eq-$V-source.zip" "groove-eq-$V")
-ditto -c -k --norsrc --noextattr --keepParent "$P" "dist/Groove-EQ-$V-macOS.zip"
-rm -rf "$SRC"
-echo "dist/Groove-EQ-$V-macOS.zip"
+V=$(sed -n 's/^project(GrooveEQ VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt); OUT="$PWD/build/GrooveEQ_artefacts/Release"
+mkdir -p dist; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+if [ "$(uname)" = Darwin ]; then
+  P="$W/root/Library/Audio/Plug-Ins"; mkdir -p "$P/Components" "$P/VST3" "$W/res"
+  export COPYFILE_DISABLE=1
+  ditto --norsrc --noextattr "$OUT/AU/Groove EQ.component" "$P/Components/Groove EQ.component"
+  ditto --norsrc --noextattr "$OUT/VST3/Groove EQ.vst3" "$P/VST3/Groove EQ.vst3"
+  for b in "$P/Components/Groove EQ.component" "$P/VST3/Groove EQ.vst3"; do codesign --force --sign - "$b"; codesign --verify --strict "$b"; done
+  pkgbuild --analyze --root "$W/root" "$W/parts.plist" > /dev/null
+  for i in 0 1; do plutil -replace "$i.BundleIsRelocatable" -bool NO "$W/parts.plist"; done   # or it would go looking for another copy, and put it there
+  pkgbuild --root "$W/root" --component-plist "$W/parts.plist" --identifier com.funkynewmedia.grooveeq.pkg --version "$V" --ownership recommended "$W/GrooveEQ.pkg" > /dev/null
+  for f in welcome done; do sed "s/@VERSION@/$V/" "packaging/mac-$f.txt" > "$W/res/$f.txt"; done; cp LICENSE "$W/res/LICENSE.txt"
+  cat > "$W/dist.xml" <<X
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>Groove EQ $V</title>
+  <welcome file="welcome.txt"/><license file="LICENSE.txt"/><conclusion file="done.txt"/>
+  <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <domains enable_localSystem="true"/>
+  <volume-check><allowed-os-versions><os-version min="11.0"/></allowed-os-versions></volume-check>
+  <choices-outline><line choice="all"/></choices-outline>
+  <choice id="all" title="Groove EQ"><pkg-ref id="com.funkynewmedia.grooveeq.pkg"/></choice>
+  <pkg-ref id="com.funkynewmedia.grooveeq.pkg" version="$V">GrooveEQ.pkg</pkg-ref>
+</installer-gui-script>
+X
+  F="dist/Groove-EQ-$V-macOS.pkg"; rm -f "$F"
+  productbuild --distribution "$W/dist.xml" --resources "$W/res" --package-path "$W" "$F" > /dev/null
+else
+  N="Groove-EQ-$V-Linux-beta"; P="$W/$N"; F="dist/$N.zip"; mkdir -p "$P"; rm -f "$F"
+  cp -r "$OUT/VST3/Groove EQ.vst3" "$P/"; strip --strip-unneeded "$P/Groove EQ.vst3/Contents/x86_64-linux/Groove EQ.so"
+  sed "s/@VERSION@/$V/" packaging/linux-read-me.txt > "$P/READ ME FIRST.txt"; cp LICENSE "$P/LICENSE.txt"; cp Fonts/OFL.txt "$P/Chakra Petch (OFL).txt"
+  (cd "$W" && zip -qrX "$OLDPWD/$F" "$N")
+fi
+echo "$F"

@@ -1,0 +1,17 @@
+name: Trouble installing or using Groove EQ
+description: Tell us what went wrong
+body:
+  - type: input
+    attributes: { label: Your system, placeholder: "Windows 11, macOS 15, Ubuntu 24.04..." }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Your audio app and its version, placeholder: "Audacity 3.7, REAPER 7..." }
+    validations: { required: true }
+  - type: dropdown
+    attributes:
+      label: Where did it go wrong?
+      options: [The download, The installer, My audio app does not list the plugin, The plugin does not open, The plugin opens but sounds or behaves wrong, Something else]
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: What happened?, description: The exact error message helps a lot. You can drop a screenshot in here. }
+    validations: { required: true }

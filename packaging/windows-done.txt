@@ -1,0 +1,11 @@
+Groove EQ is installed, as a VST3.
+
+Open your audio app and look for Groove EQ, by Funky New Media. If it is not listed, rescan plug-ins in the app's settings.
+
+In the plugin, press ? for the controls and how to loop a region. In Audacity's Effect menu, press Preview first: Audacity sends the plugin no sound until you do.
+
+This Windows version is a beta. It has passed automatic tests, but few people have used it yet. Please say how it goes.
+
+To remove it, use Installed apps in Windows Settings.
+
+Source code, help and updates: https://funkynewmedia.com/groove

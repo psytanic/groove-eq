@@ -207,7 +207,7 @@ struct LoopStrip : juce::Component, juce::SettableTooltipClient
     int grip = 0, anchor = 0;
 };
 
-// The loop's own way out, to the Mac's default output: the host is stopped while it plays, and calls nobody
+// The loop's own way out, to the computer's default output: the host is stopped while it plays, and calls nobody
 class LoopOut : private juce::AudioIODeviceCallback
 {
 public:

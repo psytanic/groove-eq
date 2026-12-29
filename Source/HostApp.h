@@ -5,6 +5,11 @@
 // playing and stopped, and may go on sending silence while stopped; Audacity does neither, it just stops calling.
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#if JUCE_MAC
+ #define EQ_COMMAND "Cmd"
+#else
+ #define EQ_COMMAND "Ctrl"
+#endif
 
 struct HostApp
 {
@@ -32,7 +37,7 @@ struct HostApp
             { "Audacity",    "Audacity",        "Select a region of the track, then open Groove EQ", false },
             { "Logic",       "Logic Pro",       "Press C for the cycle range, and drag it over a region", true },
             { "GarageBand",  "GarageBand",      "Press C for the cycle range, and drag it over a region", true },
-            { "Ableton",     "Ableton Live",    "Select a region in the Arrangement, and press Cmd-L to loop it", true },
+            { "Ableton",     "Ableton Live",    "Select a region in the Arrangement, and press " EQ_COMMAND "-L to loop it", true },
             { "Cubase",      "Cubase",          "Select an event, and press P to set the locators round it", true },
             { "Nuendo",      "Nuendo",          "Select an event, and press P to set the locators round it", true },
             { "Fruity",      "FL Studio",       "In Song mode, select a range on the Playlist timeline", true },

@@ -856,10 +856,10 @@ void About::paint (Graphics& g)
                          "Public License, version 3, as published by the Free Software Foundation. What you make with it is yours.", 3 },
             { "WARRANTY", "It is distributed in the hope that it will be useful, but without any warranty, not even the implied warranty of merchantability or fitness "
                           "for a particular purpose. Funky New Media is not liable for loss or damage from its use.", 3 },
-            { "SOURCE", "The source code comes with the download, in the Source folder. Please pass on the whole package, so it travels with the plugin.", 2 },
+            { "SOURCE", "The complete source code is free too. The link to it is beside the download, at funkynewmedia.com/groove. If you pass Groove EQ on, please pass on that link.", 2 },
             { "CREDITS", "Built with JUCE. Typeface: Chakra Petch, SIL Open Font License. VST is a trademark of Steinberg Media Technologies GmbH, Audio Units of "
-                         "Apple Inc. Other names belong to their owners.", 2 } };
-        const float line = jmin (16.4f, body.getHeight() / 11.6f), gap = jmin (24.0f, (body.getHeight() - line * 10) / 4);   // the same gap between all four
+                         "Apple Inc. Other names belong to their owners, who have no connection with Groove EQ and do not endorse it.", 3 } };
+        const float line = jmin (16.4f, body.getHeight() / 12.6f), gap = jmin (24.0f, (body.getHeight() - line * 11) / 4);   // the same gap between all four
         for (const auto& p : parts)
         {
             auto row = body.removeFromTop (line * p.lines + 2); body.removeFromTop (gap - 2);
