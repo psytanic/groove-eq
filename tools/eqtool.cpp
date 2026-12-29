@@ -22,7 +22,7 @@ static int png (const String& path, bool empty, int chosen, int tab, const Strin
         put (p.slots[4].on, 0);
     }
     p.setPlayConfigDetails (2, 2, 48000, 512); p.prepareToPlay (48000, 512);
-    std::unique_ptr<AudioProcessorEditor> ed (p.createEditor());
+    std::unique_ptr<AudioProcessorEditor> ed (p.createEditor()); if (tab == 9) { ed->setSize (960, 736); tab = -1; }   // 9: at its smallest
     if (! empty) static_cast<Editor*> (ed.get())->select (chosen);
     if (tab == 2) static_cast<Editor*> (ed.get())->showAbout (true);
     else if (tab >= 0) static_cast<Editor*> (ed.get())->showTab (tab);
@@ -171,6 +171,19 @@ static int loop()
     head.on = false; block (0); ok (d.take.length == 9600 && d.hostIdle() && d.arriving(), "stopped, though it still calls");
     d.startLoop (true); block (0); ok (std::abs (b.getSample (0, 300) - 0.25f) < 1e-6f, "the loop plays through the host");
     head.on = true; block (0.5f); ok (! d.looping && d.take.length == 480 && std::abs (b.getSample (0, 300) - 0.5f) < 1e-6f, "playback takes over, with a new take");
+    // the loop goes through the styles too, on its own path, and a style can be changed under it
+    for (int k = 1; k < eq::numModels; ++k)
+    {
+        Processor s; put (s.style, k); put (s.drive, 60); put (s, 0, eq::lowshelf, 80, 6, 1, 24); s.setPlayConfigDetails (2, 2, 48000, 480);
+        through (s, pink (0.1, 48000)); s.releaseResources(); s.startLoop (false); AudioBuffer<float> x (2, 480); double power = 0, top = 0;
+        for (int j = 0; j < 200; ++j) { if (j == 150) put (s.style, k - 1); s.loopBlock (x, 2, 480); const double v = x.getRMSLevel (0, 0, 480); power += v * v / 200; top = std::max (top, (double) x.getMagnitude (0, 480)); }
+        ok (std::sqrt (power) > 0.05 && std::sqrt (power) < 0.4 && top < 3, "the loop through a style");
+        Processor one; put (one.style, k); put (one.drive, 60); one.setPlayConfigDetails (1, 1, 48000, 480); one.prepareToPlay (48000, 480);   // mono is one side of stereo
+        Processor two; put (two.style, k); put (two.drive, 60); two.setPlayConfigDetails (2, 2, 48000, 480); two.prepareToPlay (48000, 480);
+        const auto in = pink (0.1, 480 * 50); double apart = 0; AudioBuffer<float> a (1, 480);
+        for (int j = 0; j < 50; ++j) { a.copyFrom (0, 0, in.data() + j * 480, 480); for (int ch = 0; ch < 2; ++ch) x.copyFrom (ch, 0, in.data() + j * 480, 480); one.processBlock (a, m); two.processBlock (x, m); for (int i = 0; i < 480; ++i) apart = std::max (apart, (double) std::abs (a.getSample (0, i) - x.getSample (0, i))); }
+        ok (apart < 1e-5, "a style in mono");
+    }
     if (! bad) std::cout << "loop: passed\n";
     return bad;
 }
@@ -182,10 +195,19 @@ int main (int argc, char** argv)
     if (a[0] == "about") return about (a[1]);
     if (a[0] == "png") return png (a[1], a[2] == "empty", a[2].isEmpty() ? 2 : a[2].getIntValue() - 1, a[3].isEmpty() ? -1 : a[3].getIntValue(), a[4], a[5].getIntValue());
     if (a[0] == "response") return response();
+    if (a[0] == "speed")   // how much of one core eight bands take, in real time
+    {
+        for (int k = 0; k < eq::numModels; ++k)
+        {
+            Processor p; put (p.style, k); put (p.drive, 60); for (int i = 0; i < eq::maxBands; ++i) put (p, i, i % 2 ? eq::bell : eq::lowcut, 100 * (i + 1), 3, 1, 48);
+            const auto in = pink (0.1, 48000 * 10); const auto t = Time::getMillisecondCounterHiRes(); through (p, in); std::cout << eq::styles[k].name << ": " << num ((Time::getMillisecondCounterHiRes() - t) / 100, 2) << "% of a core\n";
+        }
+        return 0;
+    }
     if (a[0] == "clean") return clean();
     if (a[0] == "styles") return styles();
     if (a[0] == "drive") return drive();
     if (a[0] == "fades") return fades();
     if (a[0] == "loop") return loop() + ui() + about ({});
-    std::cerr << "eqtool png <file> [empty | band [tab app model]] | eqtool response | eqtool loop | clean | styles | drive | fades\n"; return 2;
+    std::cerr << "eqtool png <file> [empty | band [tab app model]] | eqtool response | eqtool loop | clean | styles | drive | fades | speed\n"; return 2;
 }

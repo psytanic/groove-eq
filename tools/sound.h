@@ -160,6 +160,12 @@ static int styles()
         const double r = wide (eq::impact, 3) / wide (eq::impact, 12), v = wide (eq::vacuum, 3) / wide (eq::vacuum, 12);
         c.ok (r > 1.6 && v < 1.2, "IMPACT's bell narrows as it grows: " + num (r) + ", VACUUM's " + num (v)); said << "IMPACT's bell is " << num (r, 1) << " times as wide at 3 dB as at 12. ";
     }
+    {   // EDGE: the dip before the lift, at both ends; and a bell as wide for a small move as for a big one
+        double low = 0, high = 0; for (int e = 0; e < 2; ++e) { Processor p; put (p.style, eq::edge); put (p, 0, e ? eq::highshelf : eq::lowshelf, e ? 6000 : 100, 10, 1, 24); auto& d = e ? high : low; for (double hz = 100; hz < 6000; hz *= 1.12) d = std::min (d, level (p, hz)); }
+        c.ok (low < -0.5 && high < -0.5 && low > -3 && high > -3, "EDGE's shelves dip before they lift: " + num (low) + ", " + num (high)); said << "EDGE's shelves dip " << num (low, 1) << " and " << num (high, 1) << " dB. ";
+        auto wide = [] (double gain) { Processor p; put (p.style, eq::edge); put (p, 0, eq::bell, 1000, gain, 1.5, 24); return width (p, 1000, gain); };
+        c.ok (std::abs (wide (3) / wide (12) - 1) < 0.12, "EDGE's bell keeps its width: " + num (wide (3) / wide (12)));
+    }
     // every type, over the whole range of every dial, in every style and at every rate: finite, and it dies away
     int tried = 0;
     for (int m = 1; m < eq::numModels; ++m) for (double sr : { 22050.0, 44100.0, 48000.0, 96000.0, 192000.0 }) for (int t = 0; t < eq::numTypes; ++t)
@@ -215,6 +221,12 @@ static int drive()
             double thd[2]; for (int k = 0; k < 2; ++k) { Processor p; put (p.style, k ? eq::vacuum : m); put (p.drive, 30); const auto o = through (p, sine (1000, 0.25, N)); double sum = 0; for (int j = 2; j < 9; ++j) { const double a = at (o, 1000 * j, N / 2, N); sum += a * a; } thd[k] = toDb (std::sqrt (sum) / at (o, 1000, N / 2, N)); }
             c.ok (thd[0] < thd[1] - 6, who + " stays clean longer than VACUUM: " + num (thd[0]) + ", " + num (thd[1])); c.ok (h[3] > h[2], who + " is led by the 3rd harmonic");
         }
+        if (m == eq::edge)   // only odd harmonics, and the highs give way first
+        {
+            c.ok (h[2] < -100 && h[3] > -60, who + " has no even harmonics");
+            double third[2]; for (int k = 0; k < 2; ++k) { Processor p; put (p.style, m); put (p.drive, 50); const double f = k ? 6000 : 300; const auto o = through (p, sine (f, 0.2, N)); third[k] = toDb (at (o, 3 * f, N / 2, N) / at (o, f, N / 2, N)); }
+            c.ok (third[1] > third[0] + 6, who + " bends its highs first: " + num (third[0]) + ", " + num (third[1]));
+        }
         // aliasing: a high note driven hard leaves nothing where no harmonic is
         {
             Processor p; put (p.style, m); put (p.drive, 60); const auto o = through (p, sine (5000 * 1.0137, 0.5, N)); const double f = 5000 * 1.0137, one = at (o, f, N / 2, N); double worst = 0;
@@ -231,6 +243,12 @@ static int drive()
             off = std::max (off, std::abs (10 * std::log10 (pg / pe)));
         }
         c.ok (off < 1, who + ": the level match is " + num (off) + " dB out"); said << "; level match within " << num (off) << " dB";
+        {   // a loud part, then a quiet one: it lets go within a few seconds
+            auto s = pink (0.25, 10 * N, 5); for (int i = 4 * N; i < 10 * N; ++i) s[(size_t) i] *= 0.125f;
+            Processor q; put (q.style, m); put (q.drive, 70); const auto o = through (q, s); auto over = [&] (int from) { return toDb (rms (o, from, from + N / 2) / rms (s, from, from + N / 2)); };
+            const double first = over (4 * N + N / 10), later = over (9 * N); c.ok (first < 9 && std::abs (later) < 1.5, who + ": MATCH after a loud part: " + num (first) + " dB, then " + num (later));
+            said << "; 18 dB quieter all at once: " << num (first, 1) << " dB up at first, " << num (later, 1) << " after 5 s";
+        }
         {
             Processor p; put (p.style, m); put (p.drive, 40); put (p.match, 0); const auto o = through (p, sine (1000, 0.01, N));
             c.ok (toDb (rms (o, N / 2, N) / rms (sine (1000, 0.01, N), N / 2, N)) > 5, who + ": with MATCH off, DRIVE turns it up");

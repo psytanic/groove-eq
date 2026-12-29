@@ -9,7 +9,7 @@
 
 namespace eq
 {
-enum Model { clean, vacuum, iron, impact, numModels };
+enum Model { clean, vacuum, iron, impact, edge, numModels };
 
 struct Style
 {
@@ -18,12 +18,13 @@ struct Style
     int shape; double push, bias;
     double lean, leanHz;        // dB more into the bend below leanHz; negative: above it
 };
-enum Shape { none, soft, round, firm };
+enum Shape { none, soft, round, firm, hard };
 inline const Style styles[numModels] = {
     { "CLEAN",  "The digital EQ: exact curves, no colour, no delay", none, 1, 0, 0, 100 },
     { "VACUUM", "Passive curves into tubes. LO SHELF can boost and cut at once", soft, 1.0, 0.30, 4, 110 },
     { "IRON",   "Coils and transformers. Warm, wide, and thick in the lows when driven", round, 1.0, 0.14, 10, 140 },
     { "IMPACT", "Discrete and punchy. Small moves are broad, big ones focus themselves", firm, 1.4, 0.10, 3, 150 },
+    { "EDGE",   "The big console. Tight, exact bells, and shelves that dip before they lift", hard, 1.6, 0, -4, 3000 },
 };
 
 inline bool hasAtten (int model, int type) { return model == vacuum && type == lowshelf; }
@@ -60,6 +61,7 @@ inline double shelfQ (int model, int type)
     {
         case iron: return type == lowshelf ? 1.0 : 0;   // a firm low end with a little dip above it, and a wide open top
         case impact: return 0.55;                        // gentle turns, no dip
+        case edge: return 1.1;                           // steep, with a dip before the lift at both ends
         default:   return 0;
     }
 }
@@ -74,6 +76,7 @@ inline double bellQ (int model, double freq, double gain, double q)
         case iron: return 0.75 * q * std::clamp (std::pow (freq / 1000, 0.15), 0.7, 1.0);
         // The more gain, the narrower: from less than half the dial's Q for a touch, to all of it at 11 dB, and on to 1.4 times
         case impact: return q * (0.4 + 0.054 * std::min (std::abs (gain), 18.0));
+        case edge: return q;                             // the dial's own, whatever the gain
         // VACUUM's bell is a coil and a capacitor added to the straight signal: the resonance keeps its width whatever the
         // gain, so a big boost is broad
         default:   return q / A;

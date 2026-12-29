@@ -89,6 +89,7 @@ inline double bend (int shape, double u)
         case soft: return u / std::sqrt (1 + u * u);
         case round: return std::tanh (u);
         case firm: return u / std::sqrt (std::sqrt (1 + u * u * u * u));
+        case hard: { const double v = u * u * u * u; return u / std::sqrt (std::sqrt (std::sqrt (1 + v * v))); }
         default:   return u;
     }
 }
@@ -305,7 +306,7 @@ private:
     double levelTo (const Settings& s) const   // matched: as loud as with no DRIVE. Not matched: DRIVE pushes the level up, as turning up a preamp does
     {
         if (push <= 0) return 1;
-        return s.match ? std::clamp (std::sqrt (heardIn / heardOut) / expect, 0.25, 32.0) : 1 + push / styles[model].push;
+        return s.match ? std::clamp (std::exp (lost) / expect, 0.25, 32.0) : 1 + push / styles[model].push;
     }
 
     double analog (double (*x)[chunk], double (*dry)[chunk], int chans, int n, const Settings& s, double glide)
@@ -331,13 +332,15 @@ private:
                 top = std::max (top, drive[(size_t) ch].run (wide[ch], n2, f, tilt, four, p0, push, dcKeep));
                 out += ears[(size_t) ch][1].run (wide[ch], n2, weigh);
             }
-            in /= n2; out /= n2;
+            in /= n2 * chans; out /= n2 * chans;
             if (in > 1e-6 && push == p0)   // below -60 dB, or while DRIVE moves, it keeps what it has learned
             {
-                // An average over all it has heard, then over the last 2 seconds; the guess counts as the first tenth of one
-                heard = std::min (heard + n, 2 * sr);
-                const double k = n / (heard + 0.1 * sr);
+                // The loudness of the last moment, in and out; and their DIFFERENCE over the last second or so. Not one long average
+                // of each: a loud part would outweigh the quiet one after it, and hold that up for many seconds
+                heard = std::min (heard + n, sr);
+                const double k = n / (std::min (heard, 0.15 * sr) + 0.02 * sr);
                 heardIn += (in - heardIn) * k; heardOut += (out / (expect * expect) - heardOut) * k;
+                lost += (0.5 * std::log (heardIn / heardOut) - lost) * n / (heard + 0.05 * sr);
             }
         }
         else if (four) for (int ch = 0; ch < chans; ++ch) drive[(size_t) ch].straight (wide[ch], n2);
@@ -370,7 +373,7 @@ private:
     int model = clean, delay = 0, at = 0;
     bool power = true, four = false;
     double sr = 44100, rate = 44100, trim = 1, push = 0, mix = 1, level = 1, expect = 1, dcKeep = 1;
-    double heard = 0, heardIn = typical, heardOut = typical;   // heardOut: over the guess, so the guess can move with the dial
+    double heard = 0, heardIn = typical, heardOut = typical, lost = 0;   // heardOut and `lost` are beside the guess, so the guess can move with the dial
     std::array<Strip, maxBands> strips;
     Bend f { styles[clean] };
     Tilt tilt;
