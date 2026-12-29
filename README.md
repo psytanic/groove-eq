@@ -16,6 +16,7 @@ CLEAN is exact and has no delay. The others are models of classic analog designs
 |---|---|---|
 | VACUUM | A passive tube programme EQ. Broad bells, gentle shelves; LO SHELF boosts and cuts at once (GAIN and ATTEN) | Tubes: soft and lopsided, led by the second harmonic |
 | IRON | Coils: wide, warm bells, wider still in the lows; a firm low shelf with a small dip above it; an open top | Transformers: the lows thicken first |
+| IMPACT | Bells that are broad for a small move and focus as it grows; gentle shelves | Discrete amplifiers: clean, then a firm, punchy edge, led by the third harmonic |
 
 - **DRIVE** pushes the sound into the red. At 0 there are only the curves. DRIVE LEVEL shows how hard it is pushing.
 - **MATCH** keeps the loudness the same as DRIVE goes up. It matches what DRIVE does, never your EQ moves.

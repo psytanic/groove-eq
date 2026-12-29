@@ -155,6 +155,11 @@ static int styles()
         c.ok (dip < -0.2 && dip > -2, "IRON's low shelf dips a little above its lift: " + num (dip)); said << "IRON's shelf dips " << num (dip, 1) << " dB. ";
         c.ok (of (eq::bell, 200, 400) > of (eq::bell, 3200, 6400) + 0.4, "IRON's bells are wider in the lows");
     }
+    {   // IMPACT: a small move is broad, a big one narrow; the others' widths hardly change
+        auto wide = [] (int m, double gain) { Processor p; put (p.style, m); put (p, 0, eq::bell, 1000, gain, 1.5, 24); return width (p, 1000, gain); };
+        const double r = wide (eq::impact, 3) / wide (eq::impact, 12), v = wide (eq::vacuum, 3) / wide (eq::vacuum, 12);
+        c.ok (r > 1.6 && v < 1.2, "IMPACT's bell narrows as it grows: " + num (r) + ", VACUUM's " + num (v)); said << "IMPACT's bell is " << num (r, 1) << " times as wide at 3 dB as at 12. ";
+    }
     // every type, over the whole range of every dial, in every style and at every rate: finite, and it dies away
     int tried = 0;
     for (int m = 1; m < eq::numModels; ++m) for (double sr : { 22050.0, 44100.0, 48000.0, 96000.0, 192000.0 }) for (int t = 0; t < eq::numTypes; ++t)
@@ -204,6 +209,11 @@ static int drive()
         {
             double third[2]; for (int k = 0; k < 2; ++k) { Processor p; put (p.style, m); put (p.drive, 40); const double f = k ? 1000 : 50; const auto o = through (p, sine (f, 0.2, N)); third[k] = toDb (at (o, 3 * f, N / 2, N) / at (o, f, N / 2, N)); }
             c.ok (third[0] > third[1] + 10, who + " bends its lows first"); said << "\n    3rd harmonic of 50 Hz " << num (third[0], 0) << " dB, of 1 kHz " << num (third[1], 0);
+        }
+        if (m == eq::impact)   // clean for longer, then it goes at once: beside VACUUM at the same DRIVE
+        {
+            double thd[2]; for (int k = 0; k < 2; ++k) { Processor p; put (p.style, k ? eq::vacuum : m); put (p.drive, 30); const auto o = through (p, sine (1000, 0.25, N)); double sum = 0; for (int j = 2; j < 9; ++j) { const double a = at (o, 1000 * j, N / 2, N); sum += a * a; } thd[k] = toDb (std::sqrt (sum) / at (o, 1000, N / 2, N)); }
+            c.ok (thd[0] < thd[1] - 6, who + " stays clean longer than VACUUM: " + num (thd[0]) + ", " + num (thd[1])); c.ok (h[3] > h[2], who + " is led by the 3rd harmonic");
         }
         // aliasing: a high note driven hard leaves nothing where no harmonic is
         {
