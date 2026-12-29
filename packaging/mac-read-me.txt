@@ -1,0 +1,58 @@
+GROOVE EQ @VERSION@ FOR MAC
+Free to use. Free to share.
+(C) 2026 Funky New Media   https://funkynewmedia.com/groove
+
+For macOS 11 or later, on Apple silicon and Intel Macs. This is the
+version you copy yourself. There is also an installer, on the page above.
+
+
+INSTALL
+
+1. Quit your audio app.
+
+2. In Finder, choose Go > Go to Folder, paste this, and press Return:
+
+       ~/Library/Audio/Plug-Ins
+
+3. Drag "Groove EQ.component" into the Components folder there, and
+   "Groove EQ.vst3" into the VST3 folder. If a folder is missing,
+   make it. You need only one of the two:
+
+     Audacity, Logic Pro, GarageBand     Groove EQ.component
+     Cubase, Nuendo                      Groove EQ.vst3
+     Most other apps                     either one
+
+4. Groove EQ is not registered with Apple, which is a paid service, so
+   macOS blocks it at first. To allow it, open the Terminal app, paste
+   this line, and press Return:
+
+       xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/*/"Groove EQ".*
+
+   It removes the "downloaded from the internet" mark from Groove EQ
+   and nothing else. Only do it if you trust where you got this copy.
+
+5. Open your audio app and look for Groove EQ, by Funky New Media.
+   If it is not listed, rescan plug-ins in the app's settings, or
+   restart your Mac.
+
+In the plugin, press ? for the controls and how to loop a region. In
+Audacity's Effect menu, press Preview first: Audacity sends the plugin
+no sound until you do.
+
+
+REMOVE
+
+Delete the same files from the same folders.
+
+
+LICENCE
+
+Groove EQ is open source, under the GNU Affero General Public License,
+version 3. See LICENSE.txt. What you make with it is yours. It comes
+with no warranty of any kind.
+
+The complete source code is linked beside the download, at
+https://funkynewmedia.com/groove. It builds with JUCE 9.0.7, also open
+source: https://github.com/juce-framework/JUCE/tree/9.0.7
+
+If you pass Groove EQ on, please pass on this whole package.

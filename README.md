@@ -37,7 +37,7 @@ Get the installer from [funkynewmedia.com/groove](https://funkynewmedia.com/groo
 | Linux, x86_64, Ubuntu 22.04 or newer or similar | VST3 | beta |
 
 It is not registered with Apple or Microsoft, so your computer warns you the first time. On a Mac: open the installer
-once, then System Settings > Privacy & Security > Open Anyway. On Windows: More info > Run anyway.
+once, then System Settings > Privacy & Security > Open Anyway. (There is a zip too, with its own instructions inside.) On Windows: More info > Run anyway.
 
 ## Build it yourself
 

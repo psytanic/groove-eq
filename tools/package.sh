@@ -2,7 +2,7 @@
 # Groove EQ. Copyright (C) 2026 Funky New Media
 # SPDX-License-Identifier: AGPL-3.0-only
 # Free software, with no warranty: see LICENSE.
-# Makes this system's download in dist/, from what is already built in build/: on a Mac the installer (.pkg), on Linux a zip.
+# Makes this system's download in dist/, from what is already built in build/: on a Mac the installer (.pkg) and a zip, on Linux a zip.
 # Windows has its own: packaging/windows.iss. GitHub makes all three: .github/workflows/build.yml
 set -e
 cd "$(dirname "$0")/.."
@@ -33,6 +33,10 @@ if [ "$(uname)" = Darwin ]; then
 X
   F="dist/Groove-EQ-$V-macOS.pkg"; rm -f "$F"
   productbuild --distribution "$W/dist.xml" --resources "$W/res" --package-path "$W" "$F" > /dev/null
+  N="Groove-EQ-$V-macOS"; Z="$W/$N"; mkdir "$Z"   # and a zip, to copy by hand
+  ditto "$P/Components/Groove EQ.component" "$Z/Groove EQ.component"; ditto "$P/VST3/Groove EQ.vst3" "$Z/Groove EQ.vst3"
+  sed "s/@VERSION@/$V/" packaging/mac-read-me.txt > "$Z/READ ME FIRST.txt"; cp LICENSE "$Z/LICENSE.txt"; cp Fonts/OFL.txt "$Z/Chakra Petch (OFL).txt"
+  rm -f "dist/$N.zip"; ditto -c -k --norsrc --noextattr --keepParent "$Z" "dist/$N.zip"
 else
   N="Groove-EQ-$V-Linux-beta"; P="$W/$N"; F="dist/$N.zip"; mkdir -p "$P"; rm -f "$F"
   cp -r "$OUT/VST3/Groove EQ.vst3" "$P/"; strip --strip-unneeded "$P/Groove EQ.vst3/Contents/x86_64-linux/Groove EQ.so"
