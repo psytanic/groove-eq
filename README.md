@@ -2,10 +2,25 @@
 
 A free parametric EQ for macOS, as an Audio Unit and a VST3. By [Funky New Media](https://funkynewmedia.com).
 
+- A MODEL key: CLEAN, the digital EQ, or an analog style with its own curves and its own saturation (below)
 - Eight bands: bell, low and high shelf, low and high cut (12 to 48 dB per octave), notch and band-pass
 - A live analyzer, coloured by frequency from ultraviolet at the sub end to infrared at the top
 - A loop: play a region once, stop, and it goes on looping through the EQ while you shape it
 - Works out which app it is running in, and explains the loop in that app's terms
+
+## The styles
+
+CLEAN is exact and has no delay. The others are models of classic analog designs, not of any one unit:
+
+| MODEL | Its curves | Its DRIVE |
+|---|---|---|
+| VACUUM | A passive tube programme EQ. Broad bells, gentle shelves; LO SHELF boosts and cuts at once (GAIN and ATTEN) | Tubes: soft and lopsided, led by the second harmonic |
+
+- **DRIVE** pushes the sound into the red. At 0 there are only the curves. DRIVE LEVEL shows how hard it is pushing.
+- **MATCH** keeps the loudness the same as DRIVE goes up. It matches what DRIVE does, never your EQ moves.
+- **MIX** lays the untouched sound under the result.
+- Bells keep their width right up to the top of the spectrum.
+- A style delays the sound by about a millisecond, and tells your app, so tracks stay in time.
 
 ## Install
 
@@ -32,7 +47,9 @@ To run the checks (they need Node 18 or later):
 
 | File | What it holds |
 |---|---|
-| `Source/Eq.h` | The filter maths, shared by the audio and the drawn curve |
+| `Source/Eq.h` | CLEAN's filter maths, shared by the audio and the drawn curve |
+| `Source/Analog.h` | The styles' curves, from their circuits |
+| `Source/Engine.h` | The sound: bands, DRIVE, MATCH, MIX |
 | `Source/Processor.*` | The audio, the parameters and the loop |
 | `Source/Take.h` | The recording that the loop plays |
 | `Source/HostApp.h` | Which app it is in, and that app's loop instructions |

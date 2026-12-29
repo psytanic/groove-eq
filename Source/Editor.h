@@ -11,6 +11,9 @@ namespace text
 juce::String hz (double);
 juce::String db (double);
 juce::String q (double);
+juce::String pct (double);
+juce::String cut (double);   // so many dB taken away
+double less (const juce::String&);
 double number (const juce::String&);
 double hertz (const juce::String&);   // "2k" and "2 kHz" too
 }
@@ -50,7 +53,7 @@ struct Knob : juce::Component, juce::SettableTooltipClient
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
-    juce::String label;
+    juce::String label, hint;   // hint: more for the tooltip
     juce::Colour colour;
     bool middle, off = false;
     juce::String (*show) (double);
@@ -89,9 +92,10 @@ struct Graph : juce::Component
 
     Editor& ed;
     int cols = 0, hover = -1, drag = -1;
-    double colRate = 0;
-    std::vector<double> edge, mid, cos1, cos2, resp;
+    double colRate = 0, runRate = 0;   // the host's, and the one the bands run at
+    std::vector<double> edge, mid, cos1, cos2, sin1, sin2, resp;
     juce::Point<float> mouse { -1, -1 }, last;
+    std::vector<double> whole (const std::array<eq::Band, eq::maxBands>&) const;   // every band, and MIX, in dB
     double dragX = 0, dragG = 0, wheeled = 0, wheelTime = 0;
     juce::dsp::FFT fft { 13 };
     std::vector<float> window, work;
@@ -180,7 +184,9 @@ struct Meter : juce::Component, juce::SettableTooltipClient
     void feed (float peak, double dt);
     void paint (juce::Graphics&) override;
     juce::String label;
-    float db = -100, held = -100;
+    float db = -100, held = -100, lo = -54, hi = 6;
+    int cell = 5;
+    bool dark = false;   // nothing to measure
     double heldFor = 0;
 };
 
@@ -232,6 +238,8 @@ public:
 
     void set (juce::RangedAudioParameter*, double realValue);   // one whole gesture
     void setType (int);
+    void setModel (int);
+    int model() const { return proc.model(); }
     void add (double freq, double gain);
     void remove (int);
     void select (int s) { sel = s; if (s >= 0) helpAsked = false; refresh(); }
@@ -250,7 +258,7 @@ public:
     bool analyzer = true, loopWanted = false;
     double spin = 0;   // the turning parts' clock, seconds
     juce::String loopError;
-    juce::Rectangle<int> deck, deckKnobs, deckOut;
+    juce::Rectangle<int> deck, deckKnobs, deckOut, deckStyle, deckDrive, deckMeter;
     bool anyBand() const;
     bool helpOn = true, helpAsked = false;
 
@@ -267,14 +275,15 @@ private:
     Logo logo { *this };
     Nudge nudge { *this };
     About about { *this };
-    Meter meterIn, meterOut;
+    Meter meterIn, meterOut, meterDrive;
     LoopStrip loop { *this };
     LoopOut loopOut { proc };
-    Btn loopBtn, power, scale, spec, flat, ask, aboutBtn, bandOn, slope, removeBtn;
-    juce::OwnedArray<Btn> chips, types;
-    Knob freq, gain, q, output;
+    Btn loopBtn, power, scale, spec, flat, ask, aboutBtn, bandOn, slope, removeBtn, matchBtn;
+    juce::OwnedArray<Btn> chips, types, models;
+    Knob freq, gain, q, output, drive, mix;
     juce::String stripKey;
-    juce::Label loopText, bandText;
+    juce::Label loopText, bandText, styleName, styleText;
+    int styleShown = -1;
     double lastTick = 0, armed = 0, idleFor = 0;
     bool hurry = false, focused = false;
     int passes = 0, regrab = 0;

@@ -24,6 +24,7 @@ struct Band
     bool used = false, on = true;
     int type = bell, slope = 24;            // slope: dB/oct, the cuts only
     double freq = 1000, gain = 0, q = 1;
+    double atten = 0;                       // dB taken away while `gain` adds: VACUUM's low shelf only (Analog.h)
 };
 
 struct Coefs { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; };

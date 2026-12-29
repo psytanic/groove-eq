@@ -52,3 +52,41 @@ export function eqResponse(bands, freqs, sr, out, all = false) {
   }
   return out;
 }
+
+// ---- the analog styles ----
+// Each worked out as its circuit, H(jw), with no sample rate anywhere: what the plugin's digital filter is meant to be.
+const C = (re, im = 0) => ({ re, im }), add = (a, b) => C(a.re + b.re, a.im + b.im), mul = (a, b) => C(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
+const div = (a, b) => { const d = b.re * b.re + b.im * b.im; return C((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d); };
+const par = (r, c, w) => (r === 0 ? C(0) : div(C(r), C(1, w * r * c)));   // a resistor with a capacitor across it
+export const STYLES = ['CLEAN', 'VACUUM'];
+const KNEE = { VACUUM: 0.8 };
+function passiveLow(boost, cut, x) {   // the divider, by its impedances: K and the cut pot in series, 1 and the boost pot to ground
+  const G = 10 ** (boost / 20), D = 10 ** (cut / 20), K = Math.max(10, 1.5 * G);
+  const Rb = (1 + K) * (G - 1) / (1 + K - G), Ra = (1 + K) * (D - 1);
+  const leg = add(C(1), par(Rb, 1 / (10 * 0.49), x)), line = add(C(K), par(Ra, 1 / 100, x));
+  return mul(C(1 + K), div(leg, add(line, leg)));
+}
+const second = (n0, n1, n2, d0, d1, d2, x) => div(C(n0 - n2 * x * x, n1 * x), C(d0 - d2 * x * x, d1 * x));
+function bandAt(style, b, f) {
+  const x = f / b.freq, g = 10 ** (Math.abs(b.gain) / 20), r = Math.sqrt(g);
+  const flip = h => (b.gain < 0 ? div(C(1), h) : h);   // every style's cut is its boost upside down
+  switch (b.type) {
+    case 'lowcut': case 'highcut': {
+      const n = b.slope / 12; let h = C(1);
+      for (let k = 1; k <= n; k++) {
+        const q = 1 / (2 * Math.cos((2 * k - 1) * Math.PI / (4 * n))) * (k === n ? b.q * Math.SQRT2 * (KNEE[style] || 1) : 1);
+        h = mul(h, b.type === 'lowcut' ? second(0, 0, 1, 1, 1 / q, 1, x) : second(1, 0, 0, 1, 1 / q, 1, x));
+      }
+      return h;
+    }
+    case 'notch': return second(1, 0, 1, 1, 1 / b.q, 1, x);
+    case 'bandpass': return second(0, 1 / b.q, 0, 1, 1 / b.q, 1, x);
+    case 'lowshelf':
+      return passiveLow(Math.max(b.gain, 0), (b.atten || 0) + Math.max(-b.gain, 0), x);
+    case 'highshelf': return flip(div(C(1, r * x), C(1, x / r)));
+    default: return flip(add(C(1), mul(C(g - 1), second(0, 1 / b.q, 0, 1, 1 / b.q, 1, x))));   // the resonance, added to the signal
+  }
+}
+export function styleResponse(style, bands, freqs, mix = 1) {   // dB
+  return freqs.map(f => { const h = bands.reduce((a, b) => (b.on ? mul(a, bandAt(style, b, f)) : a), C(1)), m = add(C(1 - mix), mul(C(mix), h)); return 10 * Math.log10(Math.max(1e-30, m.re * m.re + m.im * m.im)); });
+}

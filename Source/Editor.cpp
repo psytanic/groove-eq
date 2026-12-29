@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Free software, with no warranty: see LICENSE.
 #include "Editor.h"
+#include <complex>
 
 using namespace juce;
 
@@ -62,7 +63,10 @@ String hz (double f)
 }
 String db (double g) { return (g > 0 ? String ("+") : g < 0 ? minus : String()) + String (std::abs (g), 1) + " dB"; }
 String q (double v)  { return String (v, v < 10 ? 2 : 1); }
+String pct (double v) { return (std::abs (v - std::round (v)) < 0.05 ? String (roundToInt (v)) : String (v, 1)) + " %"; }
+String cut (double v) { return (v > 0 ? minus : String()) + String (v, 1) + " dB"; }
 double number (const String& s) { return s.replace (minus, "-").retainCharacters ("0123456789.-").getDoubleValue(); }
+double less (const String& s)   { return std::abs (number (s)); }
 double hertz (const String& s)  { return number (s) * (s.containsIgnoreCase ("k") ? 1000 : 1); }
 }
 
@@ -124,7 +128,7 @@ void Knob::attach (RangedAudioParameter* np, double d, const String& why, Colour
     colour = c;
     if (p != np && box.isBeingEdited()) box.hideEditor (true);
     p = np; def = d; off = why.isNotEmpty(); norm = -1;
-    setTooltip (off ? why : label + ": drag up/down (shift: fine), or the wheel. Double-click: back to " + show (def));
+    setTooltip (off ? why : label + ": drag up/down (shift: fine), or the wheel. Double-click: back to " + show (def) + (hint.isEmpty() ? String() : ". " + hint));
     box.setEnabled (! off);
     setAlpha (off ? 0.35f : 1.0f);
     refresh();
@@ -231,19 +235,20 @@ void Graph::resized() { colRate = 0; }
 void Graph::columns()
 {
     const double sr = ed.proc.getSampleRate() > 0 ? ed.proc.getSampleRate() : 44100;
-    if (sr == colRate) return;
-    colRate = sr;
+    const double run = ed.model() == eq::clean ? sr : 2 * sr;
+    if (sr == colRate && run == runRate) return;
+    colRate = sr; runRate = run;
     cols = jmax (64, getWidth() / 2);
     const auto n = (size_t) cols;
-    edge.resize (n + 1); mid.resize (n); cos1.resize (n); cos2.resize (n); resp.resize (n);
+    edge.resize (n + 1); mid.resize (n); cos1.resize (n); cos2.resize (n); sin1.resize (n); sin2.resize (n); resp.resize (n);
     for (size_t i = 0; i <= n; ++i) edge[i] = xf ((double) i / cols * getWidth());
     for (size_t i = 0; i < n; ++i)
     {
         mid[i] = std::sqrt (edge[i] * edge[i + 1]);
-        const double w = 2 * eq::pi * mid[i] / sr;
-        cos1[i] = std::cos (w); cos2[i] = std::cos (2 * w);
+        const double w = 2 * eq::pi * mid[i] / run;
+        cos1[i] = std::cos (w); cos2[i] = std::cos (2 * w); sin1[i] = std::sin (w); sin2[i] = std::sin (2 * w);
     }
-    in.shown.assign (n, -200); out.shown.assign (n, -200);
+    if (in.shown.size() != n) { in.shown.assign (n, -200); out.shown.assign (n, -200); }
 }
 
 void Graph::response (const eq::Band& b, std::vector<double>& r) const
@@ -251,9 +256,33 @@ void Graph::response (const eq::Band& b, std::vector<double>& r) const
     const int n = eq::numStages (b.type, b.slope);
     for (int k = 0; k < n; ++k)
     {
-        const auto c = eq::coefs (b.type, b.freq, b.gain, eq::stageQ (b.type, n, k, b.q), colRate);
+        const auto c = eq::design (ed.model(), b.type, b.freq, b.gain, b.atten, b.q, n, k, runRate);
         for (size_t i = 0; i < r.size(); ++i) r[i] += 10 * std::log10 (eq::power (c, cos1[i], cos2[i]));
     }
+}
+
+// What the whole EQ does to the level. MIX lays the untouched signal beside it, so there the phases count
+std::vector<double> Graph::whole (const std::array<eq::Band, eq::maxBands>& bands) const
+{
+    const double m = ed.model() == eq::clean ? 1.0 : Processor::real (ed.proc.mix) / 100.0;
+    std::vector<std::complex<double>> h ((size_t) cols, 1.0);
+    for (const auto& b : bands)
+    {
+        if (! b.used || ! b.on) continue;
+        const int n = eq::numStages (b.type, b.slope);
+        for (int k = 0; k < n; ++k)
+        {
+            const auto c = eq::design (ed.model(), b.type, b.freq, b.gain, b.atten, b.q, n, k, runRate);
+            for (size_t i = 0; i < h.size(); ++i)
+            {
+                const std::complex<double> z1 (cos1[i], -sin1[i]), z2 (cos2[i], -sin2[i]);
+                h[i] *= (c.b0 + c.b1 * z1 + c.b2 * z2) / (1.0 + c.a1 * z1 + c.a2 * z2);
+            }
+        }
+    }
+    std::vector<double> r (h.size());
+    for (size_t i = 0; i < r.size(); ++i) r[i] = 10 * std::log10 (std::max (1e-30, std::norm (1 - m + m * h[i])));
+    return r;
 }
 
 // One value a column: the mean power of its bins (or between the two nearest, where bins are wider than columns), tilted
@@ -338,7 +367,6 @@ void Graph::paint (Graphics& g)
 
     // each band's own shape, filled from 0 dB; the selected one stronger, a bypassed one only dashed
     std::array<eq::Band, eq::maxBands> bands;
-    std::vector<double> sum ((size_t) cols, 0.0);
     auto stroke = [&] (const std::vector<double>& r, double offset, Colour c, float width, float dash)
     {
         Path p;
@@ -359,7 +387,6 @@ void Graph::paint (Graphics& g)
         std::fill (resp.begin(), resp.end(), 0.0);
         response (b, resp);
         const bool live = b.on && on;
-        if (b.on) for (size_t k = 0; k < sum.size(); ++k) sum[k] += resp[k];
         if (live)
         {
             Path p; p.startNewSubPath (0, (float) gy (0));
@@ -369,8 +396,8 @@ void Graph::paint (Graphics& g)
         }
         stroke (resp, 0, col::band[i].withAlpha (live ? 0.65f : 0.4f), 1, live ? 0.0f : 4.0f);
     }
-    // THE CURVE: what the EQ does, with OUTPUT
-    stroke (sum, Processor::real (ed.proc.output), Colour (0xfffff1e6).withAlpha (on ? 1.0f : 0.35f), 1.5f, on ? 0.0f : 6.0f);
+    // THE CURVE: what the EQ does, with MIX and OUTPUT
+    stroke (whole (bands), Processor::real (ed.proc.output), Colour (0xfffff1e6).withAlpha (on ? 1.0f : 0.35f), 1.5f, on ? 0.0f : 6.0f);
 
     g.setFont (face (11)); g.setColour (col::dim);
     for (int f : { 50, 100, 200, 500, 1000, 2000, 5000, 10000 })
@@ -419,6 +446,7 @@ void Graph::paint (Graphics& g)
         at = dot (b).translated (0, -26);
         t << (hi + 1) << " " << eq::labels[b.type] << "  " << text::hz (b.freq);
         if (eq::hasGain (b.type)) t << "  " << text::db (b.gain);
+        if (eq::hasAtten (ed.model(), b.type) && b.atten > 0) t << "  " << text::cut (b.atten);
         if (eq::hasQ (b.type)) t << "  Q " << String (b.q, 2);
         if (eq::isCut (b.type)) t << "  " << b.slope << " dB/oct";
         if (! b.on) t << "  (bypassed)";
@@ -508,13 +536,15 @@ void Graph::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)   /
     const float d = wheelOf (w);
     if (i < 0 || d == 0.0f || w.isInertial) return;
     const auto b = ed.proc.band (i);
-    if (! eq::hasQ (b.type)) return;
+    const bool atten = eq::hasAtten (ed.model(), b.type);
+    if (! atten && ! eq::hasQ (b.type)) return;
     if (now() - wheelTime > 0.5) wheeled = 0;
     wheelTime = now();
     wheeled += (w.isSmooth ? d * 6.0 : d > 0 ? 0.125 : -0.125) * (e.mods.isShiftDown() ? 0.2 : 1);
-    if (std::abs (wheeled) < 0.004) return;   // a trackpad's smallest steps add up, instead of being rounded away
+    if (std::abs (wheeled) < (atten ? 0.025 : 0.004)) return;   // a trackpad's smallest steps add up, instead of being rounded away
     const double oct = wheeled; wheeled = 0;
-    ed.set (ed.proc.slots[(size_t) i].q, b.q * std::pow (2.0, oct));
+    if (atten) ed.set (ed.proc.slots[(size_t) i].atten, jlimit (0.0, 20.0, b.atten + 4 * oct));   // half a dB a notch
+    else ed.set (ed.proc.slots[(size_t) i].q, b.q * std::pow (2.0, oct));
     if (ed.sel != i) ed.select (i); else ed.refresh();
 }
 
@@ -576,6 +606,9 @@ void Shell::paint (Graphics& g)
     well (ed.deckKnobs, tone);
     g.setColour (tone); g.fillRect (ed.deck.getRight(), ed.deck.getCentreY(), ed.deckKnobs.getX() - ed.deck.getRight(), 1);
     well (ed.deckOut, col::seam);
+    const auto live = ed.model() == eq::clean ? col::seam : col::core.withAlpha (0.5f);
+    well (ed.deckStyle, live); well (ed.deckDrive, live); well (ed.deckMeter, live);
+    g.setColour (live); g.fillRect (ed.deckStyle.getRight(), ed.deckStyle.getCentreY(), ed.deckDrive.getX() - ed.deckStyle.getRight(), 1); g.fillRect (ed.deckDrive.getRight(), ed.deckDrive.getCentreY(), ed.deckMeter.getX() - ed.deckDrive.getRight(), 1);
 
     for (auto c : { Point<float> (r.getRight() - 14, 60), Point<float> (14, 60), Point<float> (14, r.getBottom() - 8), Point<float> (r.getRight() - 34, r.getBottom() - 8) })
     {
@@ -873,14 +906,15 @@ void Meter::feed (float peak, double dt)
 
 void Meter::paint (Graphics& g)
 {
-    const int H = getHeight() - 16; const float lo = -54, hi = 6; const int n = H / 5;
+    const int H = getHeight() - 16, n = H / cell;
     for (int i = 0; i < n; ++i)
     {
         const float at = lo + (hi - lo) * ((float) i + 0.5f) / (float) n, half = (hi - lo) / (float) n / 2;
         const Colour c = at > 0 ? col::over : at > -6 ? Colour (0xffffc14d) : col::core;
         const bool lit = db >= at, top = held > lo && std::abs (held - at) <= half;
         g.setColour (lit || top ? c : c.withAlpha (0.1f));
-        g.fillRect (6, H - 5 * (i + 1) + 1, getWidth() - 12, 3);
+        if (dark) g.setColour (col::seam.withAlpha (0.35f));
+        g.fillRect (6, H - cell * (i + 1) + 1, getWidth() - 12, cell - 2);
     }
     g.setColour (col::dim); g.setFont (face (10, true)); g.drawText (label, 0, H + 2, getWidth(), 14, Justification::centred, false);
 }
@@ -1014,16 +1048,19 @@ Editor::Editor (Processor& p)
       power ("ON", Btn::toggle, "the EQ in (on), or bypassed (off). Its bands are kept either way"),
       scale ("", Btn::plain, "the graph's gain scale (the view only: no sound changes)"),
       spec ("ANALYZER", Btn::toggle, "the live spectrum: what goes into the EQ (dim) and what comes out (bright)"),
-      flat ("FLAT", Btn::warn, "remove every band and zero OUTPUT (click twice)"),
+      flat ("FLAT", Btn::warn, "remove every band, and put OUTPUT, DRIVE and MIX back (click twice)"),
       ask ("?", Btn::toggle, "the controls, and how to loop"),
       aboutBtn ("ABOUT", Btn::plain, "whose this is, and its licence"),
       bandOn ("ON", Btn::toggle, "this band in (on), or bypassed (off)"),
       slope ("", Btn::type, "how steep the cut is: click for 12, 24, 36, 48 dB per octave"),
       removeBtn ("REMOVE", Btn::warn, "remove this band (or option-click its node, or right-click it)"),
+      matchBtn ("MATCH", Btn::toggle, "level match: on, DRIVE changes the sound and not the loudness. Off, DRIVE also turns it up"),
       freq ("FREQ", col::core, false, text::hz, text::hertz),
       gain ("GAIN", col::core, true, text::db, text::number),
       q ("Q", col::core, false, text::q, text::number),
-      output ("OUTPUT", col::core, true, text::db, text::number)
+      output ("OUTPUT", col::core, true, text::db, text::number),
+      drive ("DRIVE", col::core, false, text::pct, text::number),
+      mix ("MIX", col::core, false, text::pct, text::number)
 {
     const auto& saved = proc.state.state;
     range = saved.getProperty ("viewRange", 12);
@@ -1031,16 +1068,21 @@ Editor::Editor (Processor& p)
     analyzer = saved.getProperty ("viewAnalyzer", true);
     helpOn = saved.getProperty ("viewHelp", true);
 
-    for (auto* c : std::initializer_list<Component*> { &shell, &eye, &logo, &graph, &help, &nudge, &meterIn, &meterOut, &loop, &loopBtn, &power, &scale, &spec, &flat, &ask, &aboutBtn, &output }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<Component*> { &shell, &eye, &logo, &graph, &help, &nudge, &meterIn, &meterOut, &loop, &loopBtn, &power, &scale, &spec, &flat, &ask, &aboutBtn, &output, &drive, &mix, &matchBtn, &meterDrive }) addAndMakeVisible (c);
     meterIn.label = "IN"; meterIn.setTooltip ("the level going into the EQ");
     meterOut.label = "OUT"; meterOut.setTooltip ("the level coming out; red is over 0 dB");
+    meterDrive.label = "DRIVE LEVEL"; meterDrive.lo = -24; meterDrive.hi = 18; meterDrive.cell = 6;
+    meterDrive.setTooltip ("how hard DRIVE is pushing: amber, it is starting to bend; red, it is saturating. This is not the level coming out: that is OUT");
+    drive.hint = "Go ahead. See red."; mix.hint = "Less than 100 % lays the untouched sound under it";
+    matchBtn.onClick = [this] { set (proc.match, proc.match->getValue() > 0.5f ? 0 : 1); refresh(); };
     loopBtn.onClick = [this] { toggleLoop(); };
     aboutBtn.onClick = [this] { showAbout (true); };
-    for (auto* l : { &loopText, &bandText })
+    for (auto* l : { &loopText, &bandText, &styleName, &styleText })
     {
         l->setFont (face (12.5f, true)); l->setColour (Label::textColourId, col::txt); l->setInterceptsMouseClicks (false, false); addAndMakeVisible (l);
     }
-    loopText.setMinimumHorizontalScale (0.7f);
+    styleName.setText ("MODEL", dontSendNotification); styleName.setColour (Label::textColourId, col::core);
+    loopText.setMinimumHorizontalScale (0.7f); styleText.setMinimumHorizontalScale (0.7f);
     for (auto* c : std::initializer_list<Component*> { &bandOn, &slope, &removeBtn, &freq, &gain, &q }) addChildComponent (c);
     for (int i = 0; i < eq::maxBands; ++i)
     {
@@ -1051,6 +1093,11 @@ Editor::Editor (Processor& p)
     {
         auto* b = types.add (new Btn (eq::labels[i], Btn::type, {}));
         b->onClick = [this, i] { setType (i); }; addChildComponent (b);
+    }
+    for (int i = 0; i < eq::numModels; ++i)
+    {
+        auto* b = models.add (new Btn (eq::styles[i].name, Btn::toggle, eq::styles[i].line));
+        b->onClick = [this, i] { setModel (i); }; addAndMakeVisible (b);
     }
     slope.onClick = [this]
     {
@@ -1066,7 +1113,7 @@ Editor::Editor (Processor& p)
         if (now() > armed) { armed = now() + 2; refresh(); return; }
         armed = 0;
         for (auto& s : proc.slots) set (s.used, 0);
-        set (proc.output, 0);
+        set (proc.output, 0); set (proc.drive, 0); set (proc.mix, 100);
         select (-1);
     };
     bandOn.onClick = [this] { if (sel >= 0) set (proc.slots[(size_t) sel].on, proc.band (sel).on ? 0 : 1); refresh(); };
@@ -1075,9 +1122,10 @@ Editor::Editor (Processor& p)
 
     for (int i = eq::maxBands; --i >= 0;) if (proc.band (i).used) sel = i;
     setResizable (true, true);
-    const int w = saved.getProperty ("shellW", 1040), h = saved.getProperty ("shellH", 680);   // read first: the limits resize, and that saves
-    setResizeLimits (960, 620, 2400, 1500);
-    setSize (jlimit (960, 2400, w), jlimit (620, 1500, h));
+    const int w = saved.getProperty ("shellW", 1040), h0 = saved.getProperty ("shellH", 680), h = h0 + (saved.hasProperty ("viewStyles") ? 0 : 116);   // read first: the limits resize, and that saves
+    view ("viewStyles", true);   // the window has the styles' row: one kept from 0.6 is made that much taller, once
+    setResizeLimits (960, 736, 2400, 1500);
+    setSize (jlimit (960, 2400, w), jlimit (736, 1500, h));
     refresh();
     addChildComponent (about);   // last: over everything
     setWantsKeyboardFocus (true);
@@ -1124,6 +1172,8 @@ void Editor::setType (int t)
     refresh();
 }
 
+void Editor::setModel (int m) { if (m != model()) set (proc.style, m); refresh(); }
+
 void Editor::add (double f, double g)
 {
     for (int i = 0; i < eq::maxBands; ++i)
@@ -1132,7 +1182,7 @@ void Editor::add (double f, double g)
         const auto& s = proc.slots[(size_t) i];
         const int t = f < 30 ? eq::lowcut : f > 15000 ? eq::highcut : eq::bell;
         set (s.type, t); set (s.freq, jlimit (fLo, fHi, f)); set (s.gain, t == eq::bell ? jlimit (-30.0, 30.0, g) : 0);
-        set (s.q, t == eq::bell ? 1 : eq::flatQ); set (s.slope, 1); set (s.on, 1);
+        set (s.q, t == eq::bell ? 1 : eq::flatQ); set (s.slope, 1); set (s.atten, 0); set (s.on, 1);
         set (s.used, 1);   // last: the band sounds only once it is whole
         select (i);
         return;
@@ -1160,7 +1210,7 @@ void Editor::refresh()
     scale.setButtonText (String::charToString ((juce_wchar) 0xb1) + String (range) + " dB");
     const bool sure = now() < armed;
     flat.set (sure); flat.setButtonText (sure ? "SURE?" : "FLAT");
-    String key; key << sel << (sel >= 0 ? b.type : -1) << "/";
+    String key; key << sel << (sel >= 0 ? b.type : -1) << "/" << (int) eq::hasAtten (model(), b.type) << "/";
     for (int i = 0; i < eq::maxBands; ++i)
     {
         const auto x = proc.band (i);
@@ -1180,12 +1230,28 @@ void Editor::refresh()
             const auto tone = col::band[sel];
             freq.attach (s.freq, 1000, {}, tone);
             gain.attach (s.gain, 0, eq::hasGain (b.type) ? String() : String ("a ") + eq::labels[b.type] + " has no gain", tone);
-            q.attach (s.q, eq::isCut (b.type) ? eq::flatQ : 1, eq::hasQ (b.type) ? "" : "the shelves have a fixed slope: no Q", tone);
+            const bool atten = eq::hasAtten (model(), b.type);   // the shelves have no Q: here that dial is the other half of the circuit
+            q.label = atten ? "ATTEN" : "Q"; q.show = atten ? text::cut : text::q; q.parse = atten ? text::less : text::number;
+            q.hint = atten ? "It takes the lows away while GAIN adds them: the two do not cancel, and a dip opens above" : "";
+            if (atten) q.attach (s.atten, 0, {}, tone);
+            else q.attach (s.q, eq::isCut (b.type) ? eq::flatQ : 1, eq::hasQ (b.type) ? "" : "the shelves have a fixed slope: no Q", tone);
         }
-        else for (auto* k : { &freq, &gain, &q }) k->attach (proc.slots[0].freq, 1000, "select a band first", col::dim);
+        else { q.label = "Q"; for (auto* k : { &freq, &gain, &q }) k->attach (proc.slots[0].freq, 1000, "select a band first", col::dim); }
         layoutStrip();
     }
-    for (auto* k : { &freq, &gain, &q, &output }) k->refresh();
+    const int m = model(); const bool styled = m != eq::clean;
+    for (int i = 0; i < models.size(); ++i) models[i]->set (i == m);
+    matchBtn.set (styled && proc.match->getValue() > 0.5f);
+    if (m != styleShown)
+    {
+        styleShown = m;
+        const String why = styled ? "" : "CLEAN has none: choose another style first";
+        drive.attach (proc.drive, 0, why, col::core); mix.attach (proc.mix, 100, why, col::core);
+        matchBtn.setEnabled (styled); matchBtn.setAlpha (styled ? 1.0f : 0.35f); meterDrive.dark = ! styled; meterDrive.repaint();
+        styleText.setText (eq::styles[m].line, dontSendNotification); styleText.setColour (Label::textColourId, styled ? col::txt : col::dim);
+        shell.repaint();
+    }
+    for (auto* k : { &freq, &gain, &q, &output, &drive, &mix }) k->refresh();
 }
 
 void Editor::timerCallback()
@@ -1214,10 +1280,11 @@ void Editor::timerCallback()
     ask.set (help.open > 0);
     const float in = proc.peakIn.exchange (0), out = proc.peakOut.exchange (0);
     meterIn.feed (in, dt); meterOut.feed (out, dt);
+    meterDrive.feed (proc.peakDrive.exchange (0), dt);
     eye.on = powered(); eye.level = jlimit (0.0f, 1.0f, (meterOut.db + 48) / 48);
     eye.angle = (float) std::fmod (eye.angle + (eye.on ? dt * (0.5 + 2 * eye.level) : 0), eq::pi * 20);
     graph.analyse (dt); logo.step (dt);
-    for (auto* c : std::initializer_list<Component*> { &graph, &eye, &meterIn, &meterOut, &loop }) c->repaint();
+    for (auto* c : std::initializer_list<Component*> { &graph, &eye, &meterIn, &meterOut, &meterDrive, &loop }) c->repaint();
 
     String s = loopError;
     if (s.isEmpty() && proc.take.length > 0)
@@ -1240,7 +1307,7 @@ void Editor::resized()
     loopText.setBounds (W - pad - 126, y + 2, 118, 36);
     loop.setBounds (pad + 86, y, W - 2 * pad - 86 - 132, 40);
 
-    const int deckY = H - 126, gy0 = y + 50;
+    const int deckY = H - 242, gy0 = y + 50;
     meterIn.setBounds (pad - 4, gy0, 24, deckY - 10 - gy0);
     meterOut.setBounds (W - pad - 20, gy0, 24, deckY - 10 - gy0);
     graph.setBounds (pad + 22, gy0, W - 2 * pad - 44, deckY - 10 - gy0);
@@ -1249,6 +1316,16 @@ void Editor::resized()
     nudge.setBounds (help.getBounds());
     deckOut = { W - pad - 94, deckY, 94, 108 };
     deckKnobs = { deckOut.getX() - 8 - 256, deckY, 256, 108 };
+    const int y2 = deckY + 116;
+    deckStyle = { pad, y2, deckKnobs.getX() - 8 - pad, 108 }; deckDrive = deckKnobs.withY (y2); deckMeter = deckOut.withY (y2);
+    {
+        auto in = deckStyle.reduced (14, 12); const int gap2 = 6, count = models.size(); const float w = (float) (in.getWidth() - (count - 1) * gap2) / (float) count;
+        styleName.setBounds (in.withHeight (38).withWidth (64)); styleText.setBounds (in.withHeight (38).withTrimmedLeft (64));
+        for (int i = 0; i < count; ++i) models[i]->setBounds (Rectangle<float> ((float) in.getX() + (float) i * (w + gap2), (float) in.getY() + 46, w, 38).toNearestInt());
+    }
+    drive.setBounds (deckDrive.getX() + 8, y2 + 7, 80, 94); mix.setBounds (deckDrive.getX() + 88, y2 + 7, 80, 94);
+    matchBtn.setBounds (deckDrive.getX() + 172, y2 + 35, 72, 38);
+    meterDrive.setBounds (deckMeter.reduced (8, 7));
     layoutStrip();
     view ("shellW", W); view ("shellH", H);
 }

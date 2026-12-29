@@ -2,24 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Free software, with no warranty: see LICENSE.
 // The dev tool. `eqtool png <file> [empty]`: the panel, with noise running through it. `eqtool response`: for each EQ on
-// stdin (one a line: "out | type freq gain q slope | ..."), the dB it really has at 40 frequencies, from an impulse
+// stdin (one a line: "out model mix | type freq gain q slope atten | ..."), the dB it really has at 40 frequencies, from an impulse
 // put through the plugin's own processBlock (tools/check.mjs reads it).
 #include "../Source/Editor.h"
+#include "sound.h"
 #include <iostream>
 #include <sstream>
 
 using namespace juce;
 
-static void put (RangedAudioParameter* p, double v) { p->setValueNotifyingHost (p->convertTo0to1 ((float) v)); }
-static void put (Processor& p, int i, int type, double f, double g, double q, int slope)
+static int png (const String& path, bool empty, int chosen, int tab, const String& app, int model)
 {
-    auto& s = p.slots[(size_t) i];
-    put (s.type, type); put (s.freq, f); put (s.gain, g); put (s.q, q); put (s.slope, slope / 12 - 1); put (s.on, 1); put (s.used, 1);
-}
-
-static int png (const String& path, bool empty, int chosen, int tab, const String& app)
-{
-    Processor p;
+    Processor p; put (p.style, model); if (model > 0) { put (p.drive, 60); put (p, 5, eq::lowshelf, 45, 8, 1, 24, 6); }
     if (app.isNotEmpty()) p.app = HostApp::from (app);
     if (! empty)
     {
@@ -62,8 +56,8 @@ static int response()
         while (std::getline (ss, part, '|'))
         {
             std::stringstream v (part);
-            if (i < 0) { double out = 0; v >> out; put (p.output, out); }
-            else { int t = 0, sl = 12; double f = 0, g = 0, q = 0; v >> t >> f >> g >> q >> sl; put (p, i, t, f, g, q, sl); }
+            if (i < 0) { double out = 0, mix = 100; int model = 0; v >> out >> model >> mix; put (p.output, out); put (p.style, model); if (v) put (p.mix, mix); }
+            else { int t = 0, sl = 12; double f = 0, g = 0, q = 0, a = 0; v >> t >> f >> g >> q >> sl >> a; put (p, i, t, f, g, q, sl, a); }
             ++i;
         }
         const int n = 1 << 17; const double sr = 48000;
@@ -86,7 +80,7 @@ static int about (const String& path)
     for (const auto at : { Point<int> (675, 22), Point<int> (120, 22) })
     {
         Processor p; p.app = HostApp::from ("Audacity"); p.setPlayConfigDetails (2, 2, 48000, 512);
-        std::unique_ptr<AudioProcessorEditor> ed (p.createEditor()); ed->setSize (1040, 680); ed->addToDesktop (0); ed->setVisible (true);
+        std::unique_ptr<AudioProcessorEditor> ed (p.createEditor()); ed->setSize (1040, 796); ed->addToDesktop (0); ed->setVisible (true);
         MessageManager::getInstance()->runDispatchLoopUntil (900);
         auto* c = ed->getComponentAt (at); const auto x = c->getLocalPoint (ed.get(), at).toFloat();
         const MouseEvent e (Desktop::getInstance().getMainMouseSource(), x, ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, c, c, Time(), x, Time(), 1, false);
@@ -117,6 +111,21 @@ static int ui()
     g.mouseDrag (mouse (at.translated (4, 4))); ok (std::abs (p.band (0).freq - 1000) < 1e-3 && std::abs (p.band (0).gain - 6) < 1e-3, "and it stays where it is");
     w.deltaY = 0.05f; w.isReversed = true; g.mouseWheelMove (mouse (at), w); ok (std::abs (p.band (0).q - 1) < 0.01, "natural scrolling: the same fingers, the same way");
     g.mouseUp (mouse (at)); w.isReversed = false; w.isSmooth = false; w.deltaY = 1; g.mouseWheelMove (mouse (at), w); ok (std::abs (p.band (0).q - 1.0905) < 0.01, "a mouse wheel's notch");
+    // the styles' row, by its own buttons and dials
+    auto press = [&] (const String& words) { for (auto* k : ed->getChildren()) if (auto* b = dynamic_cast<Btn*> (k)) if (b->getButtonText() == words && b->isVisible() && b->isEnabled()) { b->onClick(); return true; } return false; };
+    auto dial = [&] (const String& words) -> Knob* { for (auto* k : ed->getChildren()) if (auto* d = dynamic_cast<Knob*> (k)) if (d->label == words) return d; return nullptr; };
+    ok (! press ("MATCH") && dial ("DRIVE")->off && dial ("MIX")->off, "CLEAN: DRIVE, MIX and MATCH are out of reach");
+    for (int k = eq::numModels; --k >= 0;) { ok (press (eq::styles[k].name) && p.model() == k, "the MODEL keys"); ok (dial ("DRIVE")->off == (k == eq::clean), "and DRIVE with them"); }
+    ed->setType (eq::lowshelf); ok (dial ("Q") != nullptr && dial ("Q")->off, "CLEAN's shelf has no Q");
+    press ("VACUUM"); auto* a = dial ("ATTEN"); ok (a != nullptr && ! a->off && a->p == p.slots[0].atten, "VACUUM's LO SHELF: that dial becomes ATTEN");
+    const auto spot = g.dot (p.band (0)); w.isSmooth = false; w.isReversed = false; w.deltaY = 1; for (int k = 0; k < 4; ++k) g.mouseWheelMove (mouse (spot), w);
+    ok (std::abs (p.band (0).atten - 2) < 0.01, "and the wheel turns it"); ok (a->box.getText().containsChar ((juce_wchar) 0x2212), "shown as dB taken away");
+    press ("MATCH"); ok (p.match->getValue() < 0.5f, "MATCH off"); press ("MATCH"); ok (p.match->getValue() > 0.5f, "and on");
+    put (p.drive, 50); put (p.mix, 40); press ("FLAT"); press ("SURE?"); ok (Processor::real (p.drive) == 0 && Processor::real (p.mix) == 100 && ! ed->anyBand() && p.model() == eq::vacuum, "FLAT puts all but the MODEL back");
+    ed->add (500, 3); ok (p.band (0).atten == 0, "a new band starts with no ATTEN"); press ("CLEAN");
+    {   // a window size kept by 0.6 grows by the new row, once
+        Processor x; x.state.state.setProperty ("shellH", 700, nullptr); { std::unique_ptr<AudioProcessorEditor> e (x.createEditor()); ok (e->getHeight() == 816, "0.6's window grows"); } std::unique_ptr<AudioProcessorEditor> e (x.createEditor()); ok (e->getHeight() == 816, "but once");
+    }
     // Audacity's Preview: six seconds handed over at once
     p.setPlayConfigDetails (2, 2, 48000, 480); p.prepareToPlay (48000, 480); AudioBuffer<float> b (2, 480); b.clear(); MidiBuffer m;
     for (int k = 0; k < 600; ++k) p.processBlock (b, m);
@@ -171,8 +180,12 @@ int main (int argc, char** argv)
     ScopedJuceInitialiser_GUI init;
     const StringArray a (argv + 1, argc - 1);
     if (a[0] == "about") return about (a[1]);
-    if (a[0] == "png") return png (a[1], a[2] == "empty", a[2].isEmpty() ? 2 : a[2].getIntValue() - 1, a[3].isEmpty() ? -1 : a[3].getIntValue(), a[4]);
+    if (a[0] == "png") return png (a[1], a[2] == "empty", a[2].isEmpty() ? 2 : a[2].getIntValue() - 1, a[3].isEmpty() ? -1 : a[3].getIntValue(), a[4], a[5].getIntValue());
     if (a[0] == "response") return response();
+    if (a[0] == "clean") return clean();
+    if (a[0] == "styles") return styles();
+    if (a[0] == "drive") return drive();
+    if (a[0] == "fades") return fades();
     if (a[0] == "loop") return loop() + ui() + about ({});
-    std::cerr << "eqtool png <file> [empty | band [tab app]] | eqtool response | eqtool loop\n"; return 2;
+    std::cerr << "eqtool png <file> [empty | band [tab app model]] | eqtool response | eqtool loop | clean | styles | drive | fades\n"; return 2;
 }

@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")   # named: the Homebrew cmake here is Intel, and would build Intel only
-project(GrooveEQ VERSION 0.6.0 LANGUAGES C CXX OBJC OBJCXX)
+project(GrooveEQ VERSION 1.0.0 LANGUAGES C CXX OBJC OBJCXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

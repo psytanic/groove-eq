@@ -29,12 +29,15 @@ static NormalisableRange<float> dbRange (float lo, float hi)
              [] (float a, float b, float v) { return jlimit (a, b, r1 (v)); } };
 }
 
+static NormalisableRange<float> percent() { return dbRange (0, 100); }
+
 static AudioProcessorValueTreeState::ParameterLayout layout()
 {
     AudioProcessorValueTreeState::ParameterLayout l;
+    int hint = 1;
     auto flt = [&] (const String& id, const String& name, NormalisableRange<float> r, float def, String (*show) (double), double (*parse) (const String&))
     {
-        l.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, r, def, AudioParameterFloatAttributes()
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { id, hint }, name, r, def, AudioParameterFloatAttributes()
             .withStringFromValueFunction ([show] (float v, int) { return show (v); })
             .withValueFromStringFunction ([parse] (const String& s) { return (float) parse (s); })));
     };
@@ -53,6 +56,14 @@ static AudioProcessorValueTreeState::ParameterLayout layout()
         l.add (std::make_unique<AudioParameterChoice> (ParameterID { id + "slope", 1 }, nm + "Slope",
                                                        StringArray { "12 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct" }, 1));
     }
+    // 1.0's own, after all of 0.6's and marked 2, so a session made with 0.6 finds its automation where it was
+    hint = 2;
+    StringArray models; for (const auto& m : eq::styles) models.add (m.name);
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "model", 2 }, "Model", models, 0));
+    flt ("drive", "Drive", percent(), 0, text::pct, text::number);
+    flt ("mix", "Mix", percent(), 100, text::pct, text::number);
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "match", 2 }, "Level Match", true));
+    for (int i = 1; i <= eq::maxBands; ++i) flt ("b" + String (i) + "_atten", "Band " + String (i) + " Atten", dbRange (0, 20), 0, text::cut, text::less);
     return l;
 }
 
@@ -74,12 +85,18 @@ Processor::Processor()
 {
     power = state.getParameter ("power");
     output = state.getParameter ("output");
+    style = state.getParameter ("model"); drive = state.getParameter ("drive"); mix = state.getParameter ("mix"); match = state.getParameter ("match");
     for (int i = 0; i < eq::maxBands; ++i)
     {
         auto p = [&] (const char* k) { return state.getParameter ("b" + String (i + 1) + "_" + k); };
-        slots[(size_t) i] = { p ("used"), p ("on"), p ("type"), p ("freq"), p ("gain"), p ("q"), p ("slope") };
+        slots[(size_t) i] = { p ("used"), p ("on"), p ("type"), p ("freq"), p ("gain"), p ("q"), p ("slope"), p ("atten") };
     }
+    eq::Halfband<20>::table(); eq::Halfband<5>::table();   // worked out here, not in the first block
+    state.addParameterListener ("model", this);
 }
+Processor::~Processor() { state.removeParameterListener ("model", this); cancelPendingUpdate(); }
+
+void Processor::handleAsyncUpdate() { if (host.sr > 0) setLatencySamples (eq::delayOf (model(), host.sr)); }
 
 eq::Band Processor::band (int i) const
 {
@@ -89,8 +106,17 @@ eq::Band Processor::band (int i) const
     b.on = s.on->getValue() > 0.5f;
     b.type = roundToInt (real (s.type));
     b.slope = 12 * (1 + roundToInt (real (s.slope)));
-    b.freq = real (s.freq); b.gain = real (s.gain); b.q = real (s.q);
+    b.freq = real (s.freq); b.gain = real (s.gain); b.q = real (s.q); b.atten = real (s.atten);
     return b;
+}
+
+eq::Settings Processor::settings() const
+{
+    eq::Settings s;
+    s.model = model(); s.power = power->getValue() > 0.5f; s.match = match->getValue() > 0.5f;
+    for (int i = 0; i < eq::maxBands; ++i) s.bands[(size_t) i] = band (i);
+    s.trim = std::pow (10.0, real (output) / 20.0); s.drive = real (drive) / 100.0; s.mix = real (mix) / 100.0;
+    return s;
 }
 
 bool Processor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -106,6 +132,7 @@ void Processor::prepareToPlay (double rate, int)
     newTake = true;   // the next block starts one; until then the last take stands
     looping = false;
     take.prepare (rate);
+    setLatencySamples (eq::delayOf (model(), rate));
 }
 
 // Is the host playing? One with a transport says so. Any other counts as playing whenever it calls.
@@ -195,77 +222,36 @@ void Processor::sound (Chain& c, AudioBuffer<float>& b, int chans, int n)
 {
     ScopedNoDenormals noDenormals;
     pre.push (b, chans, n); peak (peakIn, b, chans, n);
-    if (power->getValue() < 0.5f) c.fresh = true; else run (c, b, chans, n);
+    run (c, b, chans, n);
     post.push (b, chans, n); peak (peakOut, b, chans, n);
 }
 
 void Processor::run (Chain& c, AudioBuffer<float>& buf, int chans, int n)
 {
-    auto& live = c.live; auto& trim = c.trim; const double sr = c.sr;
     // Started here rather than in prepareToPlay: a host may deliver its settings only with the first block
-    const bool start = c.fresh.exchange (false);
-
-    constexpr int chunk = 32;
-    const double glide = 1.0 - std::exp (-chunk / (sr * 0.015));   // 15 ms
-    const double trimTo = std::pow (10.0, real (output) / 20.0);
-    if (start) { live.fill ({}); trim = trimTo; }
-
-    std::array<eq::Band, eq::maxBands> want;
-    for (int i = 0; i < eq::maxBands; ++i) want[(size_t) i] = band (i);
-
-    for (int at = 0; at < n; at += chunk)
+    const auto want = settings();
+    if (c.fresh.exchange (false)) { c.e[c.now].start (want, c.sr); c.fade = -1; }
+    double top = 0;
+    for (int at = 0; at < n; at += eq::chunk)
     {
-        const int len = jmin (chunk, n - at);
-        for (size_t i = 0; i < live.size(); ++i)
+        const int len = jmin (eq::chunk, n - at);
+        double x[2][eq::chunk];
+        for (int ch = 0; ch < chans; ++ch) { const auto* d = buf.getReadPointer (ch, at); for (int i = 0; i < len; ++i) x[ch][i] = d[i]; }
+        if (c.fade < 0 && ! c.e[c.now].is (want, c.sr)) { c.e[1 - c.now].start (want, c.sr); c.fade = 0; }   // another style, or ON or OFF: 20 ms across
+        if (c.fade < 0) top = jmax (top, c.e[c.now].run (x, chans, len, want));
+        else
         {
-            auto& L = live[i]; const auto& b = want[i];
-            if (! b.used || ! b.on) { L.active = false; continue; }
-            const int stages = eq::numStages (b.type, b.slope);
-            bool moved = false;
-            if (! L.active || L.type != b.type || L.stages != stages)   // a new shape: straight in, from silence
-            {
-                L = {}; L.active = true; L.type = b.type; L.stages = stages;
-                L.freq = b.freq; L.gain = b.gain; L.q = b.q; moved = true;
-            }
-            else
-            {
-                auto go = [&] (double& v, double to)
-                {
-                    if (v == to) return;
-                    v += (to - v) * glide; if (std::abs (to - v) < 1e-5 * std::max (1.0, std::abs (to))) v = to;
-                    moved = true;
-                };
-                go (L.freq, b.freq); go (L.gain, b.gain); go (L.q, b.q);
-            }
-            if (moved)
-                for (int k = 0; k < stages; ++k)
-                    L.c[(size_t) k] = eq::coefs (L.type, L.freq, L.gain, eq::stageQ (L.type, stages, k, L.q), sr);
+            double old[2][eq::chunk]; std::memcpy (old, x, sizeof (x));
+            c.e[c.now].run (old, chans, len, want); top = jmax (top, c.e[1 - c.now].run (x, chans, len, want));
+            const double step = 1 / (0.020 * c.sr);
+            for (int ch = 0; ch < chans; ++ch)
+                for (int i = 0; i < len; ++i) { const double t = jmin (1.0, c.fade + step * (i + 1)); x[ch][i] = old[ch][i] + (x[ch][i] - old[ch][i]) * t * t * (3 - 2 * t); }
+            c.fade += step * len;
+            if (c.fade >= 1) { c.now = 1 - c.now; c.fade = -1; }
         }
-
-        const double t0 = trim;
-        trim += (trimTo - trim) * glide; if (std::abs (trimTo - trim) < 1e-7) trim = trimTo;
-        for (int ch = 0; ch < chans; ++ch)
-        {
-            auto* d = buf.getWritePointer (ch, at);
-            double x[chunk];
-            for (int i = 0; i < len; ++i) x[i] = d[i];
-            for (auto& L : live)
-                if (L.active)
-                    for (int k = 0; k < L.stages; ++k)
-                    {
-                        const auto f = L.c[(size_t) k];
-                        double z1 = L.z[k][ch][0], z2 = L.z[k][ch][1];
-                        for (int i = 0; i < len; ++i)
-                        {
-                            const double in = x[i], y = f.b0 * in + z1;
-                            z1 = f.b1 * in - f.a1 * y + z2; z2 = f.b2 * in - f.a2 * y;
-                            x[i] = y;
-                        }
-                        L.z[k][ch][0] = z1; L.z[k][ch][1] = z2;
-                    }
-            for (int i = 0; i < len; ++i) d[i] = (float) (x[i] * (t0 + (trim - t0) * (i + 1) / len));
-        }
+        for (int ch = 0; ch < chans; ++ch) { auto* d = buf.getWritePointer (ch, at); for (int i = 0; i < len; ++i) d[i] = (float) x[ch][i]; }
     }
+    peakDrive = jmax (peakDrive.load(), (float) top);
 }
 
 AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }

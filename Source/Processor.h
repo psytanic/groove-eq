@@ -7,7 +7,7 @@
 #include <array>
 #include <atomic>
 #include <vector>
-#include "Eq.h"
+#include "Engine.h"
 #include "Take.h"
 #include "HostApp.h"
 
@@ -20,13 +20,14 @@ struct Tap
     void push (const juce::AudioBuffer<float>&, int channels, int samples);
 };
 
-class Processor : public juce::AudioProcessor
+class Processor : public juce::AudioProcessor, private juce::AudioProcessorValueTreeState::Listener, private juce::AsyncUpdater
 {
 public:
     // One band's parameters. `used`: the slot holds a band at all (the panel's dots come and go; a host's parameters cannot)
-    struct Slot { juce::RangedAudioParameter *used, *on, *type, *freq, *gain, *q, *slope; };
+    struct Slot { juce::RangedAudioParameter *used, *on, *type, *freq, *gain, *q, *slope, *atten; };
 
     Processor();
+    ~Processor() override;
 
     void prepareToPlay (double, int) override;
     void reset() override { host.fresh = true; }
@@ -50,13 +51,15 @@ public:
     void setStateInformation (const void*, int) override;
 
     eq::Band band (int) const;
+    int model() const { return juce::roundToInt (real (style)); }
+    eq::Settings settings() const;
     static float real (const juce::RangedAudioParameter* p) { return p->convertFrom0to1 (p->getValue()); }
 
     juce::AudioProcessorValueTreeState state;
     std::array<Slot, eq::maxBands> slots;
-    juce::RangedAudioParameter *power, *output;
+    juce::RangedAudioParameter *power, *output, *style, *drive, *mix, *match;
     Tap pre, post;
-    std::atomic<float> peakIn { 0 }, peakOut { 0 };   // since the window last looked (it zeroes them)
+    std::atomic<float> peakIn { 0 }, peakOut { 0 }, peakDrive { 0 };   // since the window last looked (it zeroes them)
 
     // THE LOOP: the take, round and round through the same EQ, while the host is stopped. A host that goes on calling then
     // plays it itself, in place of its silence (`viaHost`: through the track's fader, to the host's own output). One that
@@ -74,22 +77,18 @@ public:
     void loopBlock (juce::AudioBuffer<float>&, int channels, int samples);   // at the take's rate
 
 private:
-    struct Live   // a band as it sounds now: its values glide to the parameters'
-    {
-        bool active = false;
-        int type = -1, stages = 0;
-        double freq = 0, gain = 0, q = 0;
-        std::array<eq::Coefs, eq::maxStages> c;
-        double z[eq::maxStages][2][2] = {};
-    };
     struct Chain   // the EQ as one stream hears it: the host's, or the loop's
     {
-        std::array<Live, eq::maxBands> live;
-        double sr = 44100, trim = 1;
-        std::atomic<bool> fresh { true };   // start at the parameters' values, not gliding to them
+        eq::Engine e[2];                   // the second only while a style, or ON, crosses over to another
+        int now = 0;
+        double sr = 44100, fade = -1;
+        std::atomic<bool> fresh { true };  // start at the parameters' values, not gliding to them
     };
     void sound (Chain&, juce::AudioBuffer<float>&, int channels, int samples);
     void run (Chain&, juce::AudioBuffer<float>&, int channels, int samples);
+
+    void parameterChanged (const juce::String&, float) override { triggerAsyncUpdate(); }   // the style: each has its own delay
+    void handleAsyncUpdate() override;
 
     Chain host, loop;
     juce::uint32 sinceBlock() const { return juce::Time::getMillisecondCounter() - lastBlock; }
