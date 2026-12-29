@@ -13,5 +13,5 @@ body:
       options: [The download, The installer, My audio app does not list the plugin, The plugin does not open, The plugin opens but sounds or behaves wrong, Something else]
     validations: { required: true }
   - type: textarea
-    attributes: { label: What happened?, description: The exact error message helps a lot. You can drop a screenshot in here. }
+    attributes: { label: "What happened?", description: "The exact error message helps a lot. You can drop a screenshot in here." }
     validations: { required: true }
