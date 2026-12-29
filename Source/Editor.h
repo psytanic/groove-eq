@@ -258,7 +258,7 @@ public:
     bool analyzer = true, loopWanted = false;
     double spin = 0;   // the turning parts' clock, seconds
     juce::String loopError;
-    juce::Rectangle<int> deck, deckKnobs, deckOut, deckStyle, deckDrive, deckMeter;
+    juce::Rectangle<int> deck, deckKnobs, deckOut, deckStyle, deckDrive, deckMeter, plaque;
     bool anyBand() const;
     bool helpOn = true, helpAsked = false;
 
@@ -282,7 +282,7 @@ private:
     juce::OwnedArray<Btn> chips, types, models;
     Knob freq, gain, q, output, drive, mix;
     juce::String stripKey;
-    juce::Label loopText, bandText, styleName, styleText;
+    juce::Label loopText, bandText;
     int styleShown = -1;
     double lastTick = 0, armed = 0, idleFor = 0;
     bool hurry = false, focused = false;

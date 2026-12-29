@@ -610,6 +610,25 @@ void Shell::paint (Graphics& g)
     well (ed.deckStyle, live); well (ed.deckDrive, live); well (ed.deckMeter, live);
     g.setColour (live); g.fillRect (ed.deckStyle.getRight(), ed.deckStyle.getCentreY(), ed.deckDrive.getX() - ed.deckStyle.getRight(), 1); g.fillRect (ed.deckDrive.getRight(), ed.deckDrive.getCentreY(), ed.deckMeter.getX() - ed.deckDrive.getRight(), 1);
 
+    {   // the nameplate over the four styles: etched, with the header's slashes fading out on either side; it warms a little when one is on
+        const bool lit = ed.model() != eq::clean;
+        const auto n = ed.plaque.toFloat().reduced (0.5f, 0);
+        const auto p = plate (n, 8, 3);
+        ColourGradient fill (col::core.withAlpha (0.0f), n.getX(), 0, col::core.withAlpha (0.0f), n.getRight(), 0, false); fill.addColour (0.5, col::core.withAlpha (lit ? 0.13f : 0.05f));
+        g.setColour (Colours::black.withAlpha (0.35f)); g.fillPath (p); g.setGradientFill (fill); g.fillPath (p);
+        g.setColour (lit ? col::core.withAlpha (0.45f) : col::seam); g.strokePath (p, PathStrokeType (0.7f));
+        const auto f = face (12.5f, true).withExtraKerningFactor (0.24f); const String words ("CLASSIC ANALOG EMULATION");
+        const float half = widthOf (f, words) / 2 + 16, y = n.getCentreY();
+        for (int side : { -1, 1 })
+            for (int i = 0; i < 9; ++i)
+            {
+                const float x = n.getCentreX() + (float) side * (half + (float) i * 9);
+                Path v; v.addQuadrilateral (x + 1, y - 5, x + 4, y - 5, x - 1, y + 5, x - 4, y + 5);
+                g.setColour ((lit ? col::core : col::dim).withAlpha ((lit ? 0.6f : 0.35f) * (1 - (float) i / 9))); g.fillPath (v);
+            }
+        g.setFont (f); g.setColour (lit ? col::txt.withAlpha (0.92f) : col::dim); g.drawText (words, n.translated (1.5f, 0), Justification::centred, false);
+    }
+
     for (auto c : { Point<float> (r.getRight() - 14, 60), Point<float> (14, 60), Point<float> (14, r.getBottom() - 8), Point<float> (r.getRight() - 34, r.getBottom() - 8) })
     {
         g.setColour (Colours::black); g.fillPath (hexagon (c, 4.5f)); g.setColour (col::seam.brighter (0.3f)); g.strokePath (hexagon (c, 3.5f), PathStrokeType (0.6f));
@@ -1077,12 +1096,11 @@ Editor::Editor (Processor& p)
     matchBtn.onClick = [this] { set (proc.match, proc.match->getValue() > 0.5f ? 0 : 1); refresh(); };
     loopBtn.onClick = [this] { toggleLoop(); };
     aboutBtn.onClick = [this] { showAbout (true); };
-    for (auto* l : { &loopText, &bandText, &styleName, &styleText })
+    for (auto* l : { &loopText, &bandText })
     {
         l->setFont (face (12.5f, true)); l->setColour (Label::textColourId, col::txt); l->setInterceptsMouseClicks (false, false); addAndMakeVisible (l);
     }
-    styleName.setText ("MODEL", dontSendNotification); styleName.setColour (Label::textColourId, col::core);
-    loopText.setMinimumHorizontalScale (0.7f); styleText.setMinimumHorizontalScale (0.7f);
+    loopText.setMinimumHorizontalScale (0.7f);
     for (auto* c : std::initializer_list<Component*> { &bandOn, &slope, &removeBtn, &freq, &gain, &q }) addChildComponent (c);
     for (int i = 0; i < eq::maxBands; ++i)
     {
@@ -1094,9 +1112,12 @@ Editor::Editor (Processor& p)
         auto* b = types.add (new Btn (eq::labels[i], Btn::type, {}));
         b->onClick = [this, i] { setType (i); }; addChildComponent (b);
     }
+    // The hardware each style emulates, said in its tooltip and nowhere else (tools/check.mjs holds to that)
+    const char* const emulates[eq::numModels] = { "", "Pultec", "Neve 1073", "API 550", "SSL 4000" };
     for (int i = 0; i < eq::numModels; ++i)
     {
-        auto* b = models.add (new Btn (eq::styles[i].name, Btn::toggle, eq::styles[i].line));
+        const String line (eq::styles[i].line);
+        auto* b = models.add (new Btn (eq::styles[i].name, Btn::toggle, *emulates[i] ? "Emulation: " + String (emulates[i]) + ". " + line : line));
         b->onClick = [this, i] { setModel (i); }; addAndMakeVisible (b);
     }
     slope.onClick = [this]
@@ -1248,7 +1269,6 @@ void Editor::refresh()
         const String why = styled ? "" : "CLEAN has none: choose another style first";
         drive.attach (proc.drive, 0, why, col::core); mix.attach (proc.mix, 100, why, col::core);
         matchBtn.setEnabled (styled); matchBtn.setAlpha (styled ? 1.0f : 0.35f); meterDrive.dark = ! styled; meterDrive.repaint();
-        styleText.setText (eq::styles[m].line, dontSendNotification); styleText.setColour (Label::textColourId, styled ? col::txt : col::dim);
         shell.repaint();
     }
     for (auto* k : { &freq, &gain, &q, &output, &drive, &mix }) k->refresh();
@@ -1320,8 +1340,8 @@ void Editor::resized()
     deckStyle = { pad, y2, deckKnobs.getX() - 8 - pad, 108 }; deckDrive = deckKnobs.withY (y2); deckMeter = deckOut.withY (y2);
     {
         auto in = deckStyle.reduced (14, 12); const int gap2 = 6, count = models.size(); const float w = (float) (in.getWidth() - (count - 1) * gap2) / (float) count;
-        styleName.setBounds (in.withHeight (38).withWidth (64)); styleText.setBounds (in.withHeight (38).withTrimmedLeft (64));
         for (int i = 0; i < count; ++i) models[i]->setBounds (Rectangle<float> ((float) in.getX() + (float) i * (w + gap2), (float) in.getY() + 46, w, 38).toNearestInt());
+        plaque = models[eq::vacuum]->getBounds().getUnion (models[eq::edge]->getBounds()).withY (in.getY() + 4).withHeight (30);
     }
     drive.setBounds (deckDrive.getX() + 8, y2 + 7, 80, 94); mix.setBounds (deckDrive.getX() + 88, y2 + 7, 80, 94);
     matchBtn.setBounds (deckDrive.getX() + 172, y2 + 35, 72, 38);

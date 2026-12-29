@@ -116,6 +116,8 @@ static int ui()
     auto dial = [&] (const String& words) -> Knob* { for (auto* k : ed->getChildren()) if (auto* d = dynamic_cast<Knob*> (k)) if (d->label == words) return d; return nullptr; };
     ok (! press ("MATCH") && dial ("DRIVE")->off && dial ("MIX")->off, "CLEAN: DRIVE, MIX and MATCH are out of reach");
     for (int k = eq::numModels; --k >= 0;) { ok (press (eq::styles[k].name) && p.model() == k, "the MODEL keys"); ok (dial ("DRIVE")->off == (k == eq::clean), "and DRIVE with them"); }
+    const std::pair<const char*, const char*> hardware[] = { { "VACUUM", "Pultec" }, { "IRON", "Neve 1073" }, { "IMPACT", "API 550" }, { "EDGE", "SSL 4000" } };
+    for (auto& h : hardware) { bool said = false; for (auto* k : ed->getChildren()) if (auto* b = dynamic_cast<Btn*> (k)) if (b->getButtonText() == h.first) said = b->getTooltip().startsWith ("Emulation: " + String (h.second) + ". "); ok (said, "each style's tooltip names what it emulates"); }
     ed->setType (eq::lowshelf); ok (dial ("Q") != nullptr && dial ("Q")->off, "CLEAN's shelf has no Q");
     press ("VACUUM"); auto* a = dial ("ATTEN"); ok (a != nullptr && ! a->off && a->p == p.slots[0].atten, "VACUUM's LO SHELF: that dial becomes ATTEN");
     const auto spot = g.dot (p.band (0)); w.isSmooth = false; w.isReversed = false; w.deltaY = 1; for (int k = 0; k < 4; ++k) g.mouseWheelMove (mouse (spot), w);

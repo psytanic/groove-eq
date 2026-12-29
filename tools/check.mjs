@@ -64,14 +64,15 @@ styled.forEach((s, i) => {
 console.log(`styles: ${styled.length} EQs against their circuits, 20 Hz to 20 kHz, down to -20 dB, worst difference ${off.toFixed(3)} dB (${where})`);
 for (const p of parts) { const { c, o } = await p; if (c !== 0) bad++; console.log(o.trim()); }
 
-// No other maker's name, in the plugin's own source or in what was built from it
+// No other maker's name, in the plugin's own source or in what was built from it, but for the four in the MODEL keys' tooltips
+const hardware = ['Pultec', 'Neve 1073', 'API 550', 'SSL 4000'], tips = hardware.map(h => `"${h}"`).join(', ');
 const names = /pultec|\bneve\b|\b1073\b|\b550[ab]?\b|\bapi 5|\bssl\b|solid state logic|eqp-?1/i;
-const texts = readdirSync(root + 'Source').map(f => ['Source/' + f, readFileSync(root + 'Source/' + f, 'latin1')]).concat(['README.md', 'tools/READ-ME-FIRST.txt'].map(f => [f, readFileSync(root + f, 'latin1')]));
+const texts = readdirSync(root + 'Source').map(f => ['Source/' + f, readFileSync(root + 'Source/' + f, 'latin1').replace(f === 'Editor.cpp' ? tips : '', '')]).concat(['README.md', 'tools/READ-ME-FIRST.txt'].map(f => [f, readFileSync(root + f, 'latin1')]));
 const built = comp + '/Contents/MacOS/Groove EQ';
-if (existsSync(built)) texts.push(['the installed AU', spawnSync('strings', ['-n', '4', built], { encoding: 'latin1', maxBuffer: 1 << 28 }).stdout.split('\n').filter(l => /pultec|\bneve\b|solid state logic|eqp-?1/i.test(l)).join('\n')]);
+if (existsSync(built)) texts.push(['the installed AU', spawnSync('strings', ['-n', '4', built], { encoding: 'latin1', maxBuffer: 1 << 28 }).stdout.split('\n').filter(l => !hardware.includes(l) && /pultec|\bneve\b|solid state logic|eqp-?1/i.test(l)).join('\n')]);
 const found = texts.filter(([, t]) => names.test(t));
 for (const [f, t] of found) { bad++; console.log('FAIL names:', f, 'has', t.match(names)[0]); }
-if (!found.length) console.log(`names: none of another maker's, in ${texts.length} files`);
+if (!found.length) console.log(`names: none of another maker's outside the MODEL tooltips, in ${texts.length} files`);
 
 if (au) { const { c, o } = await au; if (c) { bad++; console.log(o); } console.log('auval:', c ? 'FAILED' : 'passed'); }
 else console.log('auval: skipped (the AU is not installed: ./build.sh)');
