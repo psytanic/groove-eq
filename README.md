@@ -1,0 +1,52 @@
+# Groove EQ
+
+A free parametric EQ for macOS, as an Audio Unit and a VST3. By [Funky New Media](https://funkynewmedia.com).
+
+- Eight bands: bell, low and high shelf, low and high cut (12 to 48 dB per octave), notch and band-pass
+- A live analyzer, coloured by frequency from ultraviolet at the sub end to infrared at the top
+- A loop: play a region once, stop, and it goes on looping through the EQ while you shape it
+- Works out which app it is running in, and explains the loop in that app's terms
+
+## Install
+
+Needs macOS 11 or later, on an Apple silicon or Intel Mac. Download the package from the releases page and follow
+`READ ME FIRST.txt`. The plugin is not notarized by Apple, so macOS needs one extra step, explained there.
+
+## Build it yourself
+
+You need Apple's command line tools (`xcode-select --install`), CMake 3.22 or later, and git.
+
+    ./build.sh
+
+This fetches [JUCE 9.0.7](https://github.com/juce-framework/JUCE/tree/9.0.7) into `JUCE/`, builds both formats and
+installs them for your user. A plugin you build yourself needs no extra step.
+
+To run the checks (they need Node 18 or later):
+
+    cmake --build build --target eqtool -j 8
+    node tools/check.mjs
+
+`tools/package.sh` makes the download package in `dist/`.
+
+## Where things are
+
+| File | What it holds |
+|---|---|
+| `Source/Eq.h` | The filter maths, shared by the audio and the drawn curve |
+| `Source/Processor.*` | The audio, the parameters and the loop |
+| `Source/Take.h` | The recording that the loop plays |
+| `Source/HostApp.h` | Which app it is in, and that app's loop instructions |
+| `Source/Editor.*` | The window |
+
+## Licence
+
+Copyright (C) 2026 Funky New Media.
+
+Groove EQ is free software: you can redistribute it and modify it under the terms of the GNU Affero General Public
+License, version 3 (see `LICENSE`). It comes with no warranty.
+
+What you make with it is yours. The licence covers the plugin, not your audio.
+
+Built with [JUCE](https://juce.com), used here under the AGPLv3. The typeface is Chakra Petch, under the SIL Open Font
+License (`Fonts/OFL.txt`). VST is a trademark of Steinberg Media Technologies GmbH. Audio Units is a trademark of Apple
+Inc. Other product names belong to their owners.

@@ -1,0 +1,64 @@
+GROOVE EQ @VERSION@
+Free to use. Free to share.
+(C) 2026 Funky New Media   https://funkynewmedia.com
+
+For macOS 11 or later, on Apple silicon and Intel Macs.
+
+
+INSTALL
+
+1. Quit your audio app.
+
+2. In Finder, choose Go > Go to Folder, paste this, and press Return:
+
+       ~/Library/Audio/Plug-Ins
+
+3. Drag "Groove EQ.component" into the Components folder there, and
+   "Groove EQ.vst3" into the VST3 folder. If a folder is missing,
+   make it.
+
+   You need only one of the two:
+     Audacity, Logic Pro, GarageBand     Groove EQ.component
+     Cubase, Nuendo                      Groove EQ.vst3
+     Most other apps                     either one
+
+4. Groove EQ is not registered with Apple, which is a paid service, so
+   macOS blocks it at first. To allow it, open the Terminal app, paste
+   the line for each one you installed, and press Return:
+
+       xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/"Groove EQ.component"
+
+       xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Groove EQ.vst3"
+
+   This removes the "downloaded from the internet" mark from Groove EQ
+   and nothing else. Only do it if you trust where you got this copy.
+   If you would rather not, you can build the plugin yourself from the
+   source code in this package.
+
+5. Open your audio app and look for Groove EQ, by Funky New Media.
+   If it is not listed, rescan plug-ins in the app's settings, or
+   restart your Mac.
+
+In the plugin, press ? for the controls and how to loop a region. The
+space bar turns LOOP on and off. In Audacity's Effect menu, press
+Preview first: Audacity sends the plugin no sound until you do.
+
+
+REMOVE
+
+Delete the same files from the same folders.
+
+
+LICENCE
+
+Groove EQ is open source, under the GNU Affero General Public License,
+version 3. See LICENSE.txt. You may use it, share it and change it
+under those terms. What you make with it is yours. It comes with no
+warranty of any kind.
+
+The complete source code is in the Source folder. It builds with
+JUCE 9.0.7, which is also open source:
+https://github.com/juce-framework/JUCE/tree/9.0.7
+
+If you pass Groove EQ on, please pass on this whole package, so the
+licence and the source code go with it.
