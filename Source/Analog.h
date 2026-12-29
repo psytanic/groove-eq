@@ -9,7 +9,7 @@
 
 namespace eq
 {
-enum Model { clean, vacuum, numModels };
+enum Model { clean, vacuum, iron, numModels };
 
 struct Style
 {
@@ -18,10 +18,11 @@ struct Style
     int shape; double push, bias;
     double lean, leanHz;        // dB more into the bend below leanHz; negative: above it
 };
-enum Shape { none, soft };
+enum Shape { none, soft, round };
 inline const Style styles[numModels] = {
     { "CLEAN",  "The digital EQ: exact curves, no colour, no delay", none, 1, 0, 0, 100 },
     { "VACUUM", "Passive curves into tubes. LO SHELF can boost and cut at once", soft, 1.0, 0.30, 4, 110 },
+    { "IRON",   "Coils and transformers. Warm, wide, and thick in the lows when driven", round, 1.0, 0.14, 10, 140 },
 };
 
 inline bool hasAtten (int model, int type) { return model == vacuum && type == lowshelf; }
@@ -51,9 +52,31 @@ inline Proto passiveLow (double boost, double cut)
     return { k * (1 + Rb), k * (a * (1 + Rb) + b), k * a * b, k + Rb + Ra, k * (a + b) + Rb * a + Ra * b, k * a * b };
 }
 
-inline double shelfQ (int) { return 0; }   // 0: first order, 6 dB an octave
+// How a shelf turns. 0: first order, 6 dB an octave. Over 0.71 it overshoots: a small dip before the lift
+inline double shelfQ (int model, int type)
+{
+    switch (model)
+    {
+        case iron: return type == lowshelf ? 1.0 : 0;   // a firm low end with a little dip above it, and a wide open top
+        default:   return 0;
+    }
+}
 
-inline Proto proto (int model, int type, double, double gain, double atten, double q)
+// A bell's Q, from its dial. Boost and cut are always each other's mirror
+inline double bellQ (int model, double freq, double gain, double q)
+{
+    const double A = std::pow (10.0, std::abs (gain) / 40);
+    switch (model)
+    {
+        // A coil's own Q falls with its frequency: wider still in the lows. Not followed up the other way: from 1 kHz the width stays
+        case iron: return 0.75 * q * std::clamp (std::pow (freq / 1000, 0.15), 0.7, 1.0);
+        // VACUUM's bell is a coil and a capacitor added to the straight signal: the resonance keeps its width whatever the
+        // gain, so a big boost is broad
+        default:   return q / A;
+    }
+}
+
+inline Proto proto (int model, int type, double freq, double gain, double atten, double q)
 {
     const double A = std::pow (10.0, gain / 40);
     switch (type)
@@ -65,25 +88,24 @@ inline Proto proto (int model, int type, double, double gain, double atten, doub
         case lowshelf:
         {
             if (model == vacuum) return passiveLow (std::max (gain, 0.0), atten + std::max (-gain, 0.0));
-            const double s = shelfQ (model);
+            const double s = shelfQ (model, type);
             if (s <= 0) return { A, 1, 0, 1 / A, 1, 0 };
             return { A * A, A * std::sqrt (A) / s, A, 1, std::sqrt (A) / s, A };
         }
         case highshelf:
         {
-            const double s = shelfQ (model);
+            const double s = shelfQ (model, type);
             if (s <= 0) return { 1, A, 0, 1, 1 / A, 0 };
             return { A, A * std::sqrt (A) / s, A * A, A, std::sqrt (A) / s, 1 };
         }
         default: break;
     }
-    // VACUUM's bell is a coil and a capacitor added to the straight signal: the resonance keeps its width whatever the gain,
-    // so a big boost is broad.
-    return { 1, A * A / q, 1, 1, 1 / q, 1 };
+    const double Q = bellQ (model, freq, gain, q);
+    return { 1, A / Q, 1, 1, 1 / (A * Q), 1 };
 }
 
-// A cut's sharpest stage, by style: VACUUM's gives way early
-inline double knee (int model) { return model == vacuum ? 0.8 : 1; }
+// A cut's sharpest stage, by style: VACUUM's gives way early, IRON's coil holds on and bumps a little
+inline double knee (int model) { return model == vacuum ? 0.8 : model == iron ? 1.2 : 1; }
 
 // The digital filter with the circuit's own poles, and its level at three frequencies (after M. Vicanek, "Matched Second
 // Order Digital Filters", 2016). w: the band's frequency, in radians a sample

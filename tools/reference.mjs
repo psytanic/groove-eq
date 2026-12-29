@@ -58,8 +58,8 @@ export function eqResponse(bands, freqs, sr, out, all = false) {
 const C = (re, im = 0) => ({ re, im }), add = (a, b) => C(a.re + b.re, a.im + b.im), mul = (a, b) => C(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
 const div = (a, b) => { const d = b.re * b.re + b.im * b.im; return C((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d); };
 const par = (r, c, w) => (r === 0 ? C(0) : div(C(r), C(1, w * r * c)));   // a resistor with a capacitor across it
-export const STYLES = ['CLEAN', 'VACUUM'];
-const KNEE = { VACUUM: 0.8 };
+export const STYLES = ['CLEAN', 'VACUUM', 'IRON'];
+const KNEE = { VACUUM: 0.8, IRON: 1.2 };
 function passiveLow(boost, cut, x) {   // the divider, by its impedances: K and the cut pot in series, 1 and the boost pot to ground
   const G = 10 ** (boost / 20), D = 10 ** (cut / 20), K = Math.max(10, 1.5 * G);
   const Rb = (1 + K) * (G - 1) / (1 + K - G), Ra = (1 + K) * (D - 1);
@@ -67,8 +67,15 @@ function passiveLow(boost, cut, x) {   // the divider, by its impedances: K and 
   return mul(C(1 + K), div(leg, add(line, leg)));
 }
 const second = (n0, n1, n2, d0, d1, d2, x) => div(C(n0 - n2 * x * x, n1 * x), C(d0 - d2 * x * x, d1 * x));
+const LOWQ = { IRON: 1 }, HIGHQ = {};   // a second-order shelf's Q; without one it is first order
+// The resonance's own Q (its poles'), which is the coil's: what the dial means in each style
+const COIL = {
+  VACUUM: b => b.q,
+  IRON: b => 10 ** (Math.abs(b.gain) / 40) * 0.75 * b.q * Math.min(1, Math.max(0.7, (b.freq / 1000) ** 0.15)),
+};
+const shelf = (g, q, x) => { const r = Math.sqrt(g), s = Math.sqrt(r); return q ? second(g, r * s / q, r, 1, s / q, r, x) : div(C(r, x), C(1 / r, x)); };   // a low one; a high one is its mirror in frequency
 function bandAt(style, b, f) {
-  const x = f / b.freq, g = 10 ** (Math.abs(b.gain) / 20), r = Math.sqrt(g);
+  const x = f / b.freq, g = 10 ** (Math.abs(b.gain) / 20);
   const flip = h => (b.gain < 0 ? div(C(1), h) : h);   // every style's cut is its boost upside down
   switch (b.type) {
     case 'lowcut': case 'highcut': {
@@ -82,9 +89,9 @@ function bandAt(style, b, f) {
     case 'notch': return second(1, 0, 1, 1, 1 / b.q, 1, x);
     case 'bandpass': return second(0, 1 / b.q, 0, 1, 1 / b.q, 1, x);
     case 'lowshelf':
-      return passiveLow(Math.max(b.gain, 0), (b.atten || 0) + Math.max(-b.gain, 0), x);
-    case 'highshelf': return flip(div(C(1, r * x), C(1, x / r)));
-    default: return flip(add(C(1), mul(C(g - 1), second(0, 1 / b.q, 0, 1, 1 / b.q, 1, x))));   // the resonance, added to the signal
+      return style !== 'VACUUM' ? flip(shelf(g, LOWQ[style], x)) : passiveLow(Math.max(b.gain, 0), (b.atten || 0) + Math.max(-b.gain, 0), x);
+    case 'highshelf': return flip(shelf(g, HIGHQ[style], 1 / x));
+    default: { const q = COIL[style](b); return flip(add(C(1), mul(C(g - 1), second(0, 1 / q, 0, 1, 1 / q, 1, x)))); }   // the resonance, added to the signal
   }
 }
 export function styleResponse(style, bands, freqs, mix = 1) {   // dB

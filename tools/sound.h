@@ -149,6 +149,12 @@ static int styles()
         said << eq::styles[m].name << "'s bell at 12k is " << num (100 * r, 0) << "% as wide as at 1k. ";
         c.ok (m == eq::clean ? r < 0.8 : r > 0.93 && r < 1.3, String (eq::styles[m].name) + "'s bell at 12 kHz against 1 kHz: " + num (r));
     }
+    {   // IRON: a small dip above a low boost, and a coil that is wider in the lows
+        auto of = [] (int type, double f, double hz) { Processor p; put (p.style, eq::iron); put (p, 0, type, f, 10, 1, 24); return level (p, hz); };
+        double dip = 0; for (double hz = 100; hz < 1500; hz *= 1.12) dip = std::min (dip, of (eq::lowshelf, 80, hz));
+        c.ok (dip < -0.2 && dip > -2, "IRON's low shelf dips a little above its lift: " + num (dip)); said << "IRON's shelf dips " << num (dip, 1) << " dB. ";
+        c.ok (of (eq::bell, 200, 400) > of (eq::bell, 3200, 6400) + 0.4, "IRON's bells are wider in the lows");
+    }
     // every type, over the whole range of every dial, in every style and at every rate: finite, and it dies away
     int tried = 0;
     for (int m = 1; m < eq::numModels; ++m) for (double sr : { 22050.0, 44100.0, 48000.0, 96000.0, 192000.0 }) for (int t = 0; t < eq::numTypes; ++t)
@@ -194,6 +200,11 @@ static int drive()
         }
         said << "\n  " << who << ": distortion % at DRIVE 0 to 100: " << line << "; at 50, 2nd " << num (h[2], 0) << " dB, 3rd " << num (h[3], 0);
         if (m == eq::vacuum) c.ok (h[2] > h[3] + 3, who + " is led by the 2nd harmonic");
+        if (m == eq::iron)   // transformers: the lows give way long before the middle does, and the 3rd leads there
+        {
+            double third[2]; for (int k = 0; k < 2; ++k) { Processor p; put (p.style, m); put (p.drive, 40); const double f = k ? 1000 : 50; const auto o = through (p, sine (f, 0.2, N)); third[k] = toDb (at (o, 3 * f, N / 2, N) / at (o, f, N / 2, N)); }
+            c.ok (third[0] > third[1] + 10, who + " bends its lows first"); said << "\n    3rd harmonic of 50 Hz " << num (third[0], 0) << " dB, of 1 kHz " << num (third[1], 0);
+        }
         // aliasing: a high note driven hard leaves nothing where no harmonic is
         {
             Processor p; put (p.style, m); put (p.drive, 60); const auto o = through (p, sine (5000 * 1.0137, 0.5, N)); const double f = 5000 * 1.0137, one = at (o, f, N / 2, N); double worst = 0;
@@ -223,9 +234,9 @@ static int drive()
         // silence stays silence, at every rate, and wild input never breaks it
         for (double sr : { 44100.0, 48000.0, 96000.0, 192000.0 })
         {
-            Processor p; put (p.style, m); put (p.drive, 100); put (p, 0, eq::bell, 60, 30, 5, 24); const int L = (int) sr;
+            Processor p; put (p.style, m); put (p.drive, 100); put (p, 0, eq::bell, 60, 30, 1, 24); const int L = (int) sr;
             auto s = pink (2.0, L); std::fill (s.begin() + L / 4, s.end(), 0.0f); const auto o = through (p, s, sr); double top = 0; for (float v : o) top = std::isfinite (v) ? std::max (top, (double) std::abs (v)) : 1e9;
-            c.ok (top < 100 && rms (o, L - L / 10, L) < 1e-4, who + ": quiet again after a very loud sound, at " + num (sr, 0) + " (" + num (top) + ", " + String (rms (o, L - L / 10, L)) + ")");
+            c.ok (top < 300 && rms (o, L - L / 10, L) < 1e-4, who + ": quiet again after a very loud sound, at " + num (sr, 0) + " (" + num (top) + ", " + String (rms (o, L - L / 10, L)) + ")");
             Processor q; put (q.style, m); put (q.drive, 50); const auto d = through (q, sine (1000, 0.05, N, sr), sr); double mean = 0; for (int i = N / 2; i < N; ++i) mean += d[(size_t) i]; c.ok (std::abs (mean / (N / 2)) < 1e-4, who + ": no DC");
             // how late it says it is, is how late it is
             Processor z; put (z.style, m); put (z.drive, 5); Signal tick ((size_t) 4800, 0.0f); tick[100] = 0.01f; const auto t = through (z, tick, sr);

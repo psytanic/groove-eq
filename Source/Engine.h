@@ -87,6 +87,7 @@ inline double bend (int shape, double u)
     switch (shape)
     {
         case soft: return u / std::sqrt (1 + u * u);
+        case round: return std::tanh (u);
         default:   return u;
     }
 }
