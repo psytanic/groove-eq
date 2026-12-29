@@ -12,7 +12,7 @@ jobs:
   build:
     strategy:
       fail-fast: false
-      matrix: { os: [macos-15, windows-2022, ubuntu-22.04] }
+      matrix: { os: [macos-26, windows-2022, ubuntu-22.04] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -56,7 +56,7 @@ jobs:
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node tools/check.mjs
       - name: Load what was installed, in a host
         run: |
-          curl -sSLfo pluginval.zip "$PLUGINVAL/pluginval_${{ runner.os }}.zip"; mkdir pv; unzip -q pluginval.zip -d pv
+          curl -sSLfo pluginval.zip "$PLUGINVAL/pluginval_${{ runner.os }}.zip"; mkdir pv; if [ "$RUNNER_OS" = Windows ]; then 7z x -bso0 -opv pluginval.zip; else unzip -q pluginval.zip -d pv; fi
           val() { "$@" --strictness-level 8 --timeout-ms 300000 --validate-in-process --validate "$V"; }
           case "$RUNNER_OS" in
             macOS) for V in "/Library/Audio/Plug-Ins/VST3/Groove EQ.vst3" "/Library/Audio/Plug-Ins/Components/Groove EQ.component"; do val pv/pluginval.app/Contents/MacOS/pluginval; done
