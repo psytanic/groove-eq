@@ -22,16 +22,7 @@ INSTALL
      Cubase, Nuendo                      Groove EQ.vst3
      Most other apps                     either one
 
-4. Groove EQ is not registered with Apple, which is a paid service, so
-   macOS blocks it at first. To allow it, open the Terminal app, paste
-   this line, and press Return:
-
-       xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/*/"Groove EQ".*
-
-   It removes the "downloaded from the internet" mark from Groove EQ
-   and nothing else. Only do it if you trust where you got this copy.
-
-5. Open your audio app and look for Groove EQ, by Funky New Media.
+4. Open your audio app and look for Groove EQ, by Funky New Media.
    If it is not listed, rescan plug-ins in the app's settings, or
    restart your Mac.
 

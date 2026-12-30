@@ -6,10 +6,9 @@ The first release of Groove EQ: a free parametric EQ with a clean digital mode a
 | Windows 10 or 11, 64-bit | `Windows-beta.exe` | VST3 |
 | Linux, x86_64 (Ubuntu 22.04 or newer, or similar) | `Linux-beta.zip` | VST3 |
 
-**The first time, your computer will warn you.** Groove EQ is not registered with Apple or Microsoft, which are paid services.
+**Mac:** open the installer and follow the steps. It is signed, and notarized by Apple.
 
-- **Mac:** open the installer once and close the warning. Then go to System Settings > Privacy & Security, scroll down, click Open Anyway, and confirm with your password or Touch ID. If you use the zip, follow `READ ME FIRST.txt` inside it.
-- **Windows:** if a blue box appears, click More info, then Run anyway.
+**Windows:** Groove EQ is not registered with Microsoft, which is a paid service, so Windows may warn you the first time. If a blue box appears, click More info, then Run anyway.
 
 **Windows and Linux are betas.** They pass automatic tests, but few people have used them yet. If something goes wrong, please [open an issue](https://github.com/psytanic/groove-eq/issues/new/choose).
 
