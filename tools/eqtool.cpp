@@ -22,8 +22,9 @@ static int png (const String& path, bool empty, int chosen, int tab, const Strin
         put (p.slots[4].on, 0);
     }
     p.setPlayConfigDetails (2, 2, 48000, 512); p.prepareToPlay (48000, 512);
-    std::unique_ptr<AudioProcessorEditor> ed (p.createEditor()); if (tab == 9) { ed->setSize (960, 736); tab = -1; }   // 9: at its smallest
+    std::unique_ptr<AudioProcessorEditor> ed (p.createEditor()); if (tab == 9 || tab == 7) { ed->setSize (960, 736); tab = tab == 7 ? 1 : app == "Audacity" ? -2 : -1; }   // 9: at its smallest; 7: the LOOP tab there
     if (! empty) static_cast<Editor*> (ed.get())->select (chosen);
+    if (tab == 8) { static_cast<Editor*> (ed.get())->setQuiet (true); tab = 0; }   // 8: the controls, their box ticked
     if (tab == 2) static_cast<Editor*> (ed.get())->showAbout (true);
     else if (tab >= 0) static_cast<Editor*> (ed.get())->showTab (tab);
     if (tab == -2) { MessageManager::getInstance()->runDispatchLoopUntil (900); }
@@ -128,6 +129,28 @@ static int ui()
     {   // a window size kept by 0.6 grows by the new row, once
         Processor x; x.state.state.setProperty ("shellH", 700, nullptr); { std::unique_ptr<AudioProcessorEditor> e (x.createEditor()); ok (e->getHeight() == 816, "0.6's window grows"); } std::unique_ptr<AudioProcessorEditor> e (x.createEditor()); ok (e->getHeight() == 816, "but once");
     }
+    {   // the pop-ups' tick box: by its own clicks, in Audacity with nothing loaded, where both would open
+        auto run = [] (int ms) { MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        auto open = [] { auto x = std::make_unique<Processor>(); x->app = HostApp::from ("Audacity"); return x; };
+        auto find = [] (Editor& e, auto*& out) { for (auto* k : e.getChildren()) if (auto* t = dynamic_cast<std::remove_reference_t<decltype (out)>> (k)) out = t; };
+        auto click = [] (Component& c, Point<int> at) { const auto x = at.toFloat(); const MouseEvent e (Desktop::getInstance().getMainMouseSource(), x, ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &c, &c, Time(), x, Time(), 1, false); const bool hit = c.hitTest (at.x, at.y); if (hit) c.mouseUp (e); return hit; };
+        for (int round = 0; round < 3; ++round)   // unticked; ticked by the first; unticked again from ?
+        {
+            auto x = open(); std::unique_ptr<Editor> e (static_cast<Editor*> (x->createEditor())); Nudge* n = nullptr; Help* h = nullptr; find (*e, n); find (*e, h);
+            run (1200);
+            if (round != 1)
+            {
+                ok (n->isVisible() && ! e->quiet, "Press Preview opens, unticked");
+                if (round == 0) { ok (click (*n, Quiet::box (*n, Nudge::left).getCentre()) && e->quiet && Quiet::get(), "its box ticks, and is kept"); run (200); ok (n->isVisible(), "ticking it does not close it"); click (*n, n->cross().getCentre()); run (1200); ok (! n->isVisible() && ! h->isVisible(), "closed, the other does not follow"); }
+            }
+            else
+            {
+                ok (! n->isVisible() && ! h->isVisible(), "ticked: neither opens in a new window");
+                e->showHelp (true); run (600); ok (h->isVisible(), "? still opens the controls");
+                ok (click (*h, h->spot (Help::tabs + 1).getCentre()) && ! e->quiet && ! Quiet::get(), "and its box unticks");
+            }
+        }
+    }
     // Audacity's Preview: six seconds handed over at once
     p.setPlayConfigDetails (2, 2, 48000, 480); p.prepareToPlay (48000, 480); AudioBuffer<float> b (2, 480); b.clear(); MidiBuffer m;
     for (int k = 0; k < 600; ++k) p.processBlock (b, m);
@@ -193,6 +216,7 @@ static int loop()
 int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI init;
+    const TemporaryFile prefs (".settings"); Quiet::file() = prefs.getFile();   // never this user's own
     const StringArray a (argv + 1, argc - 1);
     if (a[0] == "about") return about (a[1]);
     if (a[0] == "png") return png (a[1], a[2] == "empty", a[2].isEmpty() ? 2 : a[2].getIntValue() - 1, a[3].isEmpty() ? -1 : a[3].getIntValue(), a[4], a[5].getIntValue());

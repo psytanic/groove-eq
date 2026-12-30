@@ -1,4 +1,6 @@
-The first release of Groove EQ: a free parametric EQ with a clean digital mode and four analog styles.
+Groove EQ is a free parametric EQ with a clean digital mode and four analog styles.
+
+**New in 1.0.1:** the pop-ups at launch have a checkbox, "Don't show this when Groove EQ opens". Tick it once and it holds in every project. The **?** button still opens the controls. The sound is unchanged.
 
 | Your system | Download | Plugin formats |
 |---|---|---|

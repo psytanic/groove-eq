@@ -653,6 +653,34 @@ void Eye::paint (Graphics& g)
     g.setColour (on ? Colours::white : col::dim); g.fillEllipse (Rectangle<float> (2 * pupil, 2 * pupil).withCentre (c));
 }
 
+// ---- the tick box on both pop-ups ----
+File& Quiet::file()
+{
+    static File f = []
+    {
+        PropertiesFile::Options o; o.applicationName = "Groove EQ"; o.folderName = "Funky New Media"; o.filenameSuffix = "settings"; o.osxLibrarySubFolder = "Application Support";
+        return o.getDefaultFile();
+    }();
+    return f;
+}
+static PropertiesFile::Options plain() { PropertiesFile::Options o; o.millisecondsBeforeSaving = -1; return o; }   // saved when told to
+bool Quiet::get() { return PropertiesFile (file(), plain()).getBoolValue ("quietStart"); }
+void Quiet::set (bool on)   // where an app may not write there, the pop-ups just go on showing
+{
+    PropertiesFile p (file(), plain()); p.setValue ("quietStart", on); p.save();
+}
+void Quiet::paint (Graphics& g, const Component& c, int left, bool on, bool lit)
+{
+    auto r = box (c, left).toFloat();
+    const auto s = r.withX (5).withWidth ((float) c.getWidth() - 10);
+    g.setColour (Colours::black.withAlpha (0.35f)); g.fillRect (s); g.setColour (col::core.withAlpha (0.35f)); g.fillRect (s.withHeight (1));
+    const auto b = r.removeFromLeft (22).withSizeKeepingCentre (14, 14);
+    g.setColour (on ? col::core : Colours::black.withAlpha (0.5f)); g.fillRect (b);
+    g.setColour (lit ? Colours::white : col::core.brighter (0.4f)); g.drawRect (b, 1.2f);
+    if (on) { Path t; t.startNewSubPath (b.getX() + 3, b.getCentreY()); t.lineTo (b.getX() + 6, b.getBottom() - 3.5f); t.lineTo (b.getRight() - 3, b.getY() + 3.5f); g.setColour (Colours::white); g.strokePath (t, PathStrokeType (1.8f)); }
+    g.setFont (face (12)); g.setColour (lit ? Colours::white : col::txt); g.drawText (String::fromUTF8 ("Don\xe2\x80\x99t show this when Groove EQ opens"), r.withTrimmedLeft (4), Justification::centredLeft, true);
+}
+
 // ---- the pop-up: what the mouse does, thrown up over the graph like a projection ----
 void Help::step (double dt, bool wanted, bool aside)
 {
@@ -700,8 +728,9 @@ void Help::paint (Graphics& g)
             g.setColour (i == tab || i == over ? Colours::white : col::dim); g.drawText (names[i], t, Justification::centred, false);
         }
         crossMark (g, spot (tabs), over == tabs);
+        Quiet::paint (g, *this, left, ed.quiet, over == tabs + 1);
 
-        auto body = full.withTrimmedTop (38).reduced (20, 4);
+        auto body = full.withTrimmedTop (38).withTrimmedBottom ((float) Quiet::strip).reduced (20, 4);
         auto tag = [&] (Rectangle<float> t, const String& words)
         {
             g.setColour (col::core.withAlpha (0.16f)); g.fillPath (plate (t, 5)); g.setColour (col::core.withAlpha (0.7f)); g.strokePath (plate (t, 5), PathStrokeType (0.6f));
@@ -747,17 +776,19 @@ void Help::paint (Graphics& g)
 Rectangle<int> Help::spot (int i) const
 {
     if (i < tabs) return { 24 + i * 100, 5, 98, 32 };
+    if (i > tabs) return Quiet::box (*this, left);
     return { getWidth() - 42, 4, 34, 34 };
 }
 int Help::at (Point<int> p) const
 {
-    for (int i = 0; i <= tabs; ++i) if (spot (i).contains (p)) return i;
+    for (int i = 0; i <= tabs + 1; ++i) if (spot (i).contains (p)) return i;
     return -1;
 }
 void Help::mouseUp (const MouseEvent& e)
 {
     const int i = at (e.getPosition());
     if (i == tabs) ed.showHelp (false);
+    else if (i > tabs) ed.setQuiet (! ed.quiet);
     else if (i >= 0) ed.showTab (i);
 }
 
@@ -769,17 +800,23 @@ void Nudge::step (double dt, bool wanted)
     if (open > 0) repaint();
 }
 
+void Nudge::mouseUp (const MouseEvent& e)
+{
+    const int i = at (e.getPosition());
+    if (i == 1) ed.closeNudge(); else if (i == 2) ed.setQuiet (! ed.quiet);
+}
+
 void Nudge::paint (Graphics& g)
 {
     const auto full = getLocalBounds().toFloat().reduced (5);
     const auto sheet = projection (g, full, open, ed.spin);
     {
         Graphics::ScopedSaveState keep (g); g.reduceClipRegion (sheet);
-        auto body = full.reduced (22, 14);
-        const auto left = body.removeFromLeft (128); body.removeFromLeft (20);
+        auto body = full.withTrimmedBottom ((float) Quiet::strip).reduced (22, 10);
+        const auto side = body.removeFromLeft (128); body.removeFromLeft (20);
         // the button itself, pressed over and over, with arrows down to where the real one is
         const float beat = (float) std::fmod (ed.spin, 1.8) / 1.8f, push = beat < 0.14f ? 1.0f : 0.0f;
-        const auto key = Rectangle<float> (112, 34).withCentre ({ left.getCentreX(), left.getY() + left.getHeight() * 0.36f }).translated (0, push);
+        const auto key = Rectangle<float> (112, 34).withCentre ({ side.getCentreX(), side.getY() + side.getHeight() * 0.36f }).translated (0, push);
         for (int ring = 0; ring < 2; ++ring)
         {
             const float t = std::fmod (beat + (float) ring * 0.5f, 1.0f);
@@ -791,8 +828,8 @@ void Nudge::paint (Graphics& g)
         g.setColour (col::ink); g.setFont (face (14, true)); g.drawText ("Preview", key, Justification::centred, false);
         for (int i = 0; i < 3; ++i)
         {
-            const float y = left.getY() + left.getHeight() * 0.64f + (float) i * 11, lit = jmax (0.0f, 1 - std::abs (beat * 4 - 0.6f - (float) i));
-            Path v; v.startNewSubPath (left.getCentreX() - 11, y); v.lineTo (left.getCentreX(), y + 7); v.lineTo (left.getCentreX() + 11, y);
+            const float y = side.getY() + side.getHeight() * 0.64f + (float) i * 11, lit = jmax (0.0f, 1 - std::abs (beat * 4 - 0.6f - (float) i));
+            Path v; v.startNewSubPath (side.getCentreX() - 11, y); v.lineTo (side.getCentreX(), y + 7); v.lineTo (side.getCentreX() + 11, y);
             g.setColour (col::core.withAlpha (0.25f + 0.75f * lit)); g.strokePath (v, PathStrokeType (2));
         }
         g.setFont (face (18, true)); g.setColour (Colours::white); g.drawText ("Press Preview first", body.removeFromTop (28), Justification::centredLeft, false);
@@ -803,7 +840,7 @@ void Nudge::paint (Graphics& g)
         g.drawFittedText ("No Preview button? You came from the track's Effects button: press Play instead.\n"
                           "Preview loads 6 seconds, unless you change Effects Preview: Length in Audacity's Playback settings.",
                           body.toNearestInt(), Justification::bottomLeft, 4, 0.9f);
-        crossMark (g, cross(), isMouseOver());
+        crossMark (g, cross(), over == 1); Quiet::paint (g, *this, left, ed.quiet, over == 2);
     }
     sheetEdge (g, sheet);
 }
@@ -1085,7 +1122,8 @@ Editor::Editor (Processor& p)
     range = saved.getProperty ("viewRange", 12);
     if (range != 6 && range != 24 && range != 30) range = 12;
     analyzer = saved.getProperty ("viewAnalyzer", true);
-    helpOn = saved.getProperty ("viewHelp", true);
+    quiet = nudge.closed = Quiet::get();
+    helpOn = ! quiet && (bool) saved.getProperty ("viewHelp", true);
 
     for (auto* c : std::initializer_list<Component*> { &shell, &eye, &logo, &graph, &help, &nudge, &meterIn, &meterOut, &loop, &loopBtn, &power, &scale, &spec, &flat, &ask, &aboutBtn, &output, &drive, &mix, &matchBtn, &meterDrive }) addAndMakeVisible (c);
     meterIn.label = "IN"; meterIn.setTooltip ("the level going into the EQ");
@@ -1157,7 +1195,14 @@ void Editor::showHelp (bool on)   // closed, it stays closed (and is remembered)
 {
     helpOn = helpAsked = on; if (on) help.tab = Help::controls;
     view ("viewHelp", on);
+    if (! on && quiet) nudge.closed = true;   // ticked, and closed: that is the last of both
 }
+void Editor::setQuiet (bool on)
+{
+    quiet = on; Quiet::set (on);
+    if (! on) view ("viewHelp", true);   // wanted again, in this project too
+}
+void Editor::closeNudge() { nudge.closed = true; if (quiet) helpOn = false; }
 
 Editor::~Editor() { loopOut.stop(); }
 
@@ -1332,7 +1377,8 @@ void Editor::resized()
     meterOut.setBounds (W - pad - 20, gy0, 24, deckY - 10 - gy0);
     graph.setBounds (pad + 22, gy0, W - 2 * pad - 44, deckY - 10 - gy0);
     const auto sky = graph.getBounds().withHeight (graph.getHeight() / 2);   // over the 0 dB line
-    help.setBounds (sky.withSizeKeepingCentre (jmin (640, sky.getWidth() - 60), jmin (190, sky.getHeight() - 4)));
+    const int popH = jmax (206, jmin (190 + Quiet::strip, sky.getHeight() - 4));   // in the smallest windows it reaches a little below the line
+    help.setBounds (sky.withSizeKeepingCentre (jmin (640, sky.getWidth() - 60), popH).withY (sky.getY() + jmax (2, (sky.getHeight() - popH) / 2)));
     nudge.setBounds (help.getBounds());
     deckOut = { W - pad - 94, deckY, 94, 108 };
     deckKnobs = { deckOut.getX() - 8 - 256, deckY, 256, 108 };

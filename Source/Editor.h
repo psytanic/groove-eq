@@ -119,6 +119,17 @@ struct Eye : juce::Component
     bool on = true;
 };
 
+// "Don't show this when Groove EQ opens": one tick for both pop-ups, kept for this user in every app and project
+struct Quiet
+{
+    static juce::File& file();   // the dev tool points it elsewhere
+    static bool get();
+    static void set (bool);
+    static constexpr int strip = 44;   // its own, along the bottom of the pop-up
+    static juce::Rectangle<int> box (const juce::Component& c, int left) { return { left - 4, c.getHeight() - 5 - strip, 254, strip }; }
+    static void paint (juce::Graphics&, const juce::Component&, int left, bool on, bool lit);
+};
+
 // The pop-up over the graph: what the mouse does, and how to loop in this app
 struct Help : juce::Component
 {
@@ -130,9 +141,10 @@ struct Help : juce::Component
     void mouseMove (const juce::MouseEvent& e) override { over = at (e.getPosition()); }
     void mouseExit (const juce::MouseEvent&) override { over = -1; }
     void mouseUp (const juce::MouseEvent&) override;
-    juce::Rectangle<int> spot (int) const;   // the tabs, then the cross
+    juce::Rectangle<int> spot (int) const;   // the tabs, then the cross, then the tick box
     int at (juce::Point<int>) const;
     Editor& ed;
+    static constexpr int left = 25;   // where its words begin
     float open = 0, fade = 1;
     int over = -1, tab = controls;
 };
@@ -143,11 +155,16 @@ struct Nudge : juce::Component
     explicit Nudge (Editor& e) : ed (e) {}
     void step (double dt, bool wanted);
     void paint (juce::Graphics&) override;
-    bool hitTest (int x, int y) override { return cross().contains (x, y); }
-    void mouseUp (const juce::MouseEvent&) override { closed = true; }
+    bool hitTest (int x, int y) override { return at ({ x, y }) > 0; }
+    void mouseMove (const juce::MouseEvent& e) override { over = at (e.getPosition()); }
+    void mouseExit (const juce::MouseEvent&) override { over = 0; }
+    void mouseUp (const juce::MouseEvent&) override;
+    int at (juce::Point<int> p) const { return cross().contains (p) ? 1 : Quiet::box (*this, left).contains (p) ? 2 : 0; }
     juce::Rectangle<int> cross() const { return { getWidth() - 42, 4, 34, 34 }; }
     Editor& ed;
     float open = 0;
+    static constexpr int left = 175;   // where its words begin
+    int over = 0;
     bool closed = false;
 };
 
@@ -242,8 +259,10 @@ public:
     int model() const { return proc.model(); }
     void add (double freq, double gain);
     void remove (int);
-    void select (int s) { sel = s; if (s >= 0) helpAsked = false; refresh(); }
+    void select (int s) { sel = s; if (s >= 0) { helpAsked = false; if (quiet) helpOn = false; } refresh(); }
     void showHelp (bool);
+    void setQuiet (bool);
+    void closeNudge();
     void showTab (int t) { help.tab = t; helpAsked = true; }
     void showAbout (bool on) { about.show (on); }
     void toggleLoop();
@@ -260,7 +279,7 @@ public:
     juce::String loopError;
     juce::Rectangle<int> deck, deckKnobs, deckOut, deckStyle, deckDrive, deckMeter, plaque;
     bool anyBand() const;
-    bool helpOn = true, helpAsked = false;
+    bool helpOn = true, helpAsked = false, quiet = false;
 
 private:
     void timerCallback() override;
